@@ -99,17 +99,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            echo "EMULATOR_READY" > inst_status.txt
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace --console=plain > inst.log 2>&1
-            EC=$?
-            echo "GRADLE_EXIT=$EC" >> inst_status.txt
-            cat inst.log
-            if [ $EC -ne 0 ]; then
-              grep -E "^e: |FAILED|AssertionError|Exception|Error:|What went wrong" inst.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
-              tail -n 20 inst.log | while IFS= read -r line; do echo "::warning::$line"; done
-              exit $EC
-            fi
+          script: bash .github/scripts/run-emulator-tests.sh
 
       - name: Upload Android Test Report
         if: always()

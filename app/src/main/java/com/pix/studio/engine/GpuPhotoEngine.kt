@@ -121,24 +121,41 @@ class GpuPhotoEngine {
 
     private fun initEglAndPrograms() {
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-        if (eglDisplay == EGL14.EGL_NO_DISPLAY) return
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+            lastShaderError = "eglGetDisplay failed: 0x${EGL14.eglGetError().toString(16)}"
+            return
+        }
         val version = IntArray(2)
-        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return
+        if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
+            lastShaderError = "eglInitialize failed: 0x${EGL14.eglGetError().toString(16)}"
+            return
+        }
 
-        val configAttribs = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT_KHR
-            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-            EGL14.EGL_NONE
-        )
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
-        if (!EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
-            numConfigs[0] == null
-        ) {
+        val renderableTypes = intArrayOf(0x0040, EGL14.EGL_OPENGL_ES2_BIT) // ES3_KHR, fallback ES2
+        var chosenConfig: EGLConfig? = null
+        for (renderType in renderableTypes) {
+            val configAttribs = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, renderType,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_NONE
+            )
+            numConfigs[0] = 0
+            configs[0] = null
+            if (EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+                numConfigs[0] > 0 && configs[0] != null
+            ) {
+                chosenConfig = configs[0]
+                break
+            }
+        }
+        if (chosenConfig == null) {
+            lastShaderError = "eglChooseConfig failed: 0x${EGL14.eglGetError().toString(16)}"
             return
         }
 
@@ -146,18 +163,27 @@ class GpuPhotoEngine {
             EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,
             EGL14.EGL_NONE
         )
-        eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
-        if (eglContext == EGL14.EGL_NO_CONTEXT) return
+        eglContext = EGL14.eglCreateContext(eglDisplay, chosenConfig, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
+        if (eglContext == EGL14.EGL_NO_CONTEXT) {
+            lastShaderError = "eglCreateContext(ES3) failed: 0x${EGL14.eglGetError().toString(16)}"
+            return
+        }
 
         val surfAttribs = intArrayOf(
             EGL14.EGL_WIDTH, 1,
             EGL14.EGL_HEIGHT, 1,
             EGL14.EGL_NONE
         )
-        eglSurface = EGL14.eglCreatePbufferSurface(eglDisplay, configs[0], surfAttribs, 0)
-        if (eglSurface == EGL14.EGL_NO_SURFACE) return
+        eglSurface = EGL14.eglCreatePbufferSurface(eglDisplay, chosenConfig, surfAttribs, 0)
+        if (eglSurface == EGL14.EGL_NO_SURFACE) {
+            lastShaderError = "eglCreatePbufferSurface failed: 0x${EGL14.eglGetError().toString(16)}"
+            return
+        }
 
-        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            lastShaderError = "eglMakeCurrent failed: 0x${EGL14.eglGetError().toString(16)}"
+            return
+        }
 
         // Setup fullscreen quad VAO/VBO
         val quadData = floatArrayOf(
