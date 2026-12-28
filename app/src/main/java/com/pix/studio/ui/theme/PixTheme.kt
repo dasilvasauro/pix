@@ -43,6 +43,7 @@ object PixColors {
     val Card = Color(0xFF070708)
     val CardElevated = Color(0xFF0E0E10)
     val Hairline = Color(0xFF2A2A2E)
+    val HairlineStrong = Color(0xFF3E3E46)
     val HairlineSubtle = Color(0xFF1A1A1E)
 
     val TextPrimary = Color(0xFFFFFFFF)
