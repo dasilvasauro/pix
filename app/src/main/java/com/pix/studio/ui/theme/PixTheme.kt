@@ -8,7 +8,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -16,14 +19,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.R
+import com.pix.studio.model.AccentOption
+import com.pix.studio.model.PixAccentPalette
+import com.pix.studio.model.resolvePixAccent
 
 val MichromaFont = FontFamily(
     Font(R.font.michroma_regular, FontWeight.Normal)
 )
 
+val LocalPixAccent = staticCompositionLocalOf<PixAccentPalette> {
+    AccentOption.NAVY.staticPalette()
+}
+
 /**
  * Pure VSCO AMOLED Black design system with straight architectural lines,
- * restrained monochrome hierarchy, subtle petrol-blue accent, and Michroma typography.
+ * dynamic/configurable accent color (strong Navy fallback), and Michroma typography.
  */
 object PixColors {
     val Void = Color(0xFF000000)
@@ -41,7 +51,6 @@ object PixColors {
 
     val Petrol = Color(0xFF0F4C5C)
     val PetrolAccent = Color(0xFF2A8A9E)
-    // Minimal monochrome primary accent (maps cleanly across components)
     val Champagne = Color(0xFFFFFFFF)
     val ChampagneSoft = Color(0x00000000)
     val Pearl = Color(0xFFFFFFFF)
@@ -55,21 +64,6 @@ object PixRadii {
     val Thumb = 0.dp
     val Pill = 0.dp
 }
-
-private val PixDarkScheme = darkColorScheme(
-    primary = PixColors.TextPrimary,
-    onPrimary = PixColors.Void,
-    secondary = PixColors.PetrolAccent,
-    onSecondary = PixColors.Void,
-    background = PixColors.Void,
-    onBackground = PixColors.TextPrimary,
-    surface = PixColors.Void,
-    onSurface = PixColors.TextPrimary,
-    surfaceVariant = PixColors.Card,
-    onSurfaceVariant = PixColors.TextSecondary,
-    outline = PixColors.Hairline,
-    error = PixColors.Danger
-)
 
 private val PixShapes = Shapes(
     small = RoundedCornerShape(0.dp),
@@ -141,13 +135,35 @@ private val PixTypography = Typography(
 )
 
 @Composable
-fun PixTheme(content: @Composable () -> Unit) {
+fun PixTheme(
+    accentOption: AccentOption = AccentOption.SYSTEM,
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val accentPalette = remember(accentOption) { resolvePixAccent(context, accentOption) }
+    val colorScheme = remember(accentPalette) {
+        darkColorScheme(
+            primary = accentPalette.foreground,
+            onPrimary = accentPalette.onFill,
+            secondary = accentPalette.fill,
+            onSecondary = accentPalette.onFill,
+            background = PixColors.Void,
+            onBackground = PixColors.TextPrimary,
+            surface = PixColors.Void,
+            onSurface = PixColors.TextPrimary,
+            surfaceVariant = PixColors.Card,
+            onSurfaceVariant = PixColors.TextSecondary,
+            outline = PixColors.Hairline,
+            error = PixColors.Danger
+        )
+    }
     MaterialTheme(
-        colorScheme = PixDarkScheme,
+        colorScheme = colorScheme,
         shapes = PixShapes,
         typography = PixTypography
     ) {
         CompositionLocalProvider(
+            LocalPixAccent provides accentPalette,
             LocalTextStyle provides PixTypography.bodyMedium,
             content = content
         )

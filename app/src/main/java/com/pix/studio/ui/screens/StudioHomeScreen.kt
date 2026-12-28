@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.GridView
@@ -39,14 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.model.CameraFilters
 import com.pix.studio.model.Recipe
+import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 
 /**
- * Pure VSCO AMOLED Black Home screen:
- *  - Straight architectural lines, 0dp square buttons, zero decorative clutter
- *  - Clean Settings icon top-right (no "STUDIO", no "ASMR" label)
- *  - Michroma typography throughout
+ * Pure VSCO AMOLED Black scrollable Home screen:
+ *  - Smooth vertical scrolling across every screen height
+ *  - Configurable / dynamic accent color (strong Navy default fallback)
+ *  - Straight architectural lines & Michroma typography
  */
 @Composable
 fun StudioHomeScreen(
@@ -60,13 +63,17 @@ fun StudioHomeScreen(
     onResumeCollage: () -> Unit,
     onRecipeClick: (Recipe) -> Unit
 ) {
+    val accent = LocalPixAccent.current
+    val scrollState = rememberScrollState()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(PixColors.Void)
+            .verticalScroll(scrollState)
             .statusBarsPadding()
-            .navigationBarsPadding(),
-        verticalArrangement = Arrangement.SpaceBetween
+            .navigationBarsPadding()
+            .padding(bottom = 28.dp)
     ) {
         // Minimalist top bar — Settings only on right
         Row(
@@ -93,55 +100,52 @@ fun StudioHomeScreen(
             }
         }
 
-        // Stark AMOLED Hero with subtle straight architectural viewfinder brackets
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Stark AMOLED Hero with straight viewfinder corner brackets
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(230.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(210.dp)) {
+            Canvas(modifier = Modifier.size(204.dp)) {
                 val len = 18.dp.toPx()
                 val stroke = 1.dp.toPx()
                 val c = PixColors.Hairline
-                // Top-left
                 drawLine(c, Offset(0f, 0f), Offset(len, 0f), stroke)
                 drawLine(c, Offset(0f, 0f), Offset(0f, len), stroke)
-                // Top-right
                 drawLine(c, Offset(size.width, 0f), Offset(size.width - len, 0f), stroke)
                 drawLine(c, Offset(size.width, 0f), Offset(size.width, len), stroke)
-                // Bottom-left
                 drawLine(c, Offset(0f, size.height), Offset(len, size.height), stroke)
                 drawLine(c, Offset(0f, size.height), Offset(0f, size.height - len), stroke)
-                // Bottom-right
                 drawLine(c, Offset(size.width, size.height), Offset(size.width - len, size.height), stroke)
                 drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - len), stroke)
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "PIX",
-                    color = PixColors.TextPrimary,
-                    fontFamily = MichromaFont,
-                    fontSize = 40.sp,
-                    letterSpacing = 12.sp
-                )
-            }
+            Text(
+                text = "PIX",
+                color = PixColors.TextPrimary,
+                fontFamily = MichromaFont,
+                fontSize = 40.sp,
+                letterSpacing = 12.sp
+            )
         }
+
+        Spacer(modifier = Modifier.height(36.dp))
 
         // Straight-line lower action architecture
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Primary square action: EDITAR FOTO
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(PixColors.Void, RectangleShape)
-                    .border(1.dp, Color.White, RectangleShape)
+                    .border(1.dp, accent.foreground, RectangleShape)
                     .clickable { onPickPhoto() }
                     .padding(horizontal = 20.dp, vertical = 22.dp)
             ) {
@@ -169,20 +173,19 @@ fun StudioHomeScreen(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .background(Color.White, RectangleShape),
+                            .background(accent.fill, RectangleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhotoCamera,
                             contentDescription = "Abrir foto",
-                            tint = PixColors.Void,
+                            tint = accent.onFill,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            // Secondary sharp 2-column row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -254,10 +257,10 @@ fun StudioHomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
 
-            // Receitas Rápidas (clean straight rectangular cards)
+            // Receitas Rápidas
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -298,7 +301,7 @@ fun StudioHomeScreen(
                             Column {
                                 Text(
                                     text = recipe.tag.uppercase(),
-                                    color = PixColors.PetrolAccent,
+                                    color = accent.foreground,
                                     fontFamily = MichromaFont,
                                     fontSize = 7.sp,
                                     letterSpacing = 1.sp,

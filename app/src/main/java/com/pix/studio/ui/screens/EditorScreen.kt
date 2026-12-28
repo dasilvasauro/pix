@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Camera
 import androidx.compose.material.icons.rounded.ColorLens
@@ -80,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.PixUiState
 import com.pix.studio.feedback.AsmrFeedbackEngine
+import com.pix.studio.model.AdjustCategory
 import com.pix.studio.model.AdjustTool
 import com.pix.studio.model.BokehMode
 import com.pix.studio.model.CameraFilters
@@ -89,7 +88,8 @@ import com.pix.studio.model.HslBand
 import com.pix.studio.model.HslChannel
 import com.pix.studio.model.Recipe
 import com.pix.studio.ui.components.AnalogDialSlider
-import com.pix.studio.ui.components.StudioToggleChip
+import com.pix.studio.ui.components.StudioTextTab
+import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 import kotlin.math.abs
@@ -127,7 +127,9 @@ fun EditorScreen(
     onDeleteRecipe: (String) -> Unit,
     onImportRecipeCode: (String) -> Boolean
 ) {
+    val accent = LocalPixAccent.current
     var activeTab by remember { mutableStateOf(EditorTab.FILTERS) }
+    var selectedAdjustCategory by remember { mutableStateOf(AdjustCategory.LIGHT) }
     var selectedAdjustTool by remember { mutableStateOf(AdjustTool.EXPOSURE) }
     var selectedHslBand by remember { mutableIntStateOf(1) }
     var selectedHslAxis by remember { mutableIntStateOf(0) }
@@ -180,21 +182,21 @@ fun EditorScreen(
                 Box(
                     modifier = Modifier
                         .height(34.dp)
-                        .background(Color.White, RectangleShape)
+                        .background(accent.fill, RectangleShape)
                         .clickable(enabled = !uiState.isExporting) { onExport(false) }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (uiState.isExporting) {
                         CircularProgressIndicator(
-                            color = PixColors.Void,
+                            color = accent.onFill,
                             strokeWidth = 1.8.dp,
                             modifier = Modifier.size(14.dp)
                         )
                     } else {
                         Text(
                             text = "SALVAR",
-                            color = PixColors.Void,
+                            color = accent.onFill,
                             fontFamily = MichromaFont,
                             fontSize = 9.sp,
                             letterSpacing = 1.sp
@@ -214,7 +216,7 @@ fun EditorScreen(
         ) {
             val activeBmp = if (showOriginal) uiState.sourceBitmap else (uiState.previewBitmap ?: uiState.sourceBitmap)
             if (uiState.isLoadingImage) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp)
+                CircularProgressIndicator(color = accent.foreground, strokeWidth = 1.5.dp)
             } else if (activeBmp != null) {
                 val bmpAspect = (activeBmp.width.toFloat() / activeBmp.height.coerceAtLeast(1)).coerceIn(0.35f, 3.0f)
                 Box(
@@ -263,13 +265,13 @@ fun EditorScreen(
                             val fy = uiState.editState.bokehFocusY * size.height
                             val rad = uiState.editState.bokehFocusRadius * size.minDimension * 0.8f
                             drawCircle(
-                                color = Color.White.copy(alpha = 0.85f),
+                                color = accent.foreground.copy(alpha = 0.85f),
                                 radius = rad,
                                 center = Offset(fx, fy),
                                 style = Stroke(width = 1.dp.toPx())
                             )
                             drawRect(
-                                color = Color.White,
+                                color = accent.foreground,
                                 topLeft = Offset(fx - 3.dp.toPx(), fy - 3.dp.toPx()),
                                 size = androidx.compose.ui.geometry.Size(6.dp.toPx(), 6.dp.toPx())
                             )
@@ -287,7 +289,7 @@ fun EditorScreen(
                         Box(
                             modifier = Modifier
                                 .background(PixColors.Void, RectangleShape)
-                                .border(0.75.dp, Color.White, RectangleShape)
+                                .border(0.75.dp, accent.foreground, RectangleShape)
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
@@ -315,7 +317,7 @@ fun EditorScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(190.dp)
+                    .height(194.dp)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 AnimatedContent(
@@ -350,9 +352,17 @@ fun EditorScreen(
 
                         EditorTab.ADJUST -> AdjustPanel(
                             editState = uiState.editState,
+                            selectedCategory = selectedAdjustCategory,
                             selectedTool = selectedAdjustTool,
                             feedback = feedback,
                             onAutoEnhance = onAutoEnhance,
+                            onSelectCategory = { cat ->
+                                selectedAdjustCategory = cat
+                                if (selectedAdjustTool.category != cat) {
+                                    selectedAdjustTool = cat.tools().first()
+                                }
+                                feedback.playUiPop()
+                            },
                             onSelectTool = {
                                 selectedAdjustTool = it
                                 feedback.playUiPop()
@@ -412,8 +422,7 @@ fun EditorScreen(
 
             HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
 
-            // Shadowless monochrome bottom 5-tab bar:
-            // active = pure white, inactive = dim gray, zero background box or shadow!
+            // Shadowless bottom 5-tab bar: active = accent/white, inactive = dim gray
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -425,7 +434,7 @@ fun EditorScreen(
                 EditorTab.entries.forEach { tab ->
                     val selected = activeTab == tab
                     val tint by animateColorAsState(
-                        targetValue = if (selected) PixColors.TextPrimary else PixColors.TextTertiary,
+                        targetValue = if (selected) accent.foreground else PixColors.TextTertiary,
                         label = "tabTint"
                     )
                     Column(
@@ -518,6 +527,7 @@ private fun FiltersPanel(
     onStrengthChange: (Float) -> Unit,
     onCommit: () -> Unit
 ) {
+    val accent = LocalPixAccent.current
     val activePreset = CameraFilters.findById(editState.filterId)
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -539,7 +549,7 @@ private fun FiltersPanel(
                             .background(PixColors.Card, RectangleShape)
                             .border(
                                 width = if (selected) 1.5.dp else 0.75.dp,
-                                color = if (selected) Color.White else PixColors.HairlineSubtle,
+                                color = if (selected) accent.foreground else PixColors.HairlineSubtle,
                                 shape = RectangleShape
                             )
                     ) {
@@ -560,7 +570,7 @@ private fun FiltersPanel(
                             ) {
                                 Text(
                                     text = preset.badge,
-                                    color = if (selected) Color.White else PixColors.TextSecondary,
+                                    color = if (selected) accent.foreground else PixColors.TextSecondary,
                                     fontFamily = MichromaFont,
                                     fontSize = 6.sp
                                 )
@@ -594,8 +604,7 @@ private fun FiltersPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -614,85 +623,80 @@ private fun FiltersPanel(
     }
 }
 
+/**
+ * Clean 2-level text-only Adjustments hierarchy:
+ *  - Level 1: LUZ · COR · DETALHE · TONS  (plus right-aligned AUTO action)
+ *  - Level 2: Clean text-only tool names inside selected category (no cluttering boxes!)
+ *  - Level 3: Tactile real-time AnalogDialSlider
+ */
 @Composable
 private fun AdjustPanel(
     editState: EditState,
+    selectedCategory: AdjustCategory,
     selectedTool: AdjustTool,
     feedback: AsmrFeedbackEngine,
     onAutoEnhance: () -> Unit,
+    onSelectCategory: (AdjustCategory) -> Unit,
     onSelectTool: (AdjustTool) -> Unit,
     onValueChange: (AdjustTool, Float) -> Unit,
     onCommit: () -> Unit
 ) {
+    val accent = LocalPixAccent.current
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // Level 1: Categories + Auto text action
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .background(PixColors.Void, RectangleShape)
-                        .border(0.75.dp, PixColors.PetrolAccent, RectangleShape)
-                        .clickable { onAutoEnhance() }
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoFixHigh,
-                            contentDescription = "Auto",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "AUTO",
-                            color = Color.White,
-                            fontFamily = MichromaFont,
-                            fontSize = 8.sp
-                        )
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdjustCategory.entries.forEach { cat ->
+                    val modified = cat.tools().any { abs(it.get(editState) - it.defaultValue) > 0.005f }
+                    StudioTextTab(
+                        label = cat.label,
+                        active = cat == selectedCategory,
+                        hasIndicator = modified,
+                        onClick = { onSelectCategory(cat) }
+                    )
                 }
             }
-            items(AdjustTool.entries, key = { it.id }) { tool ->
+
+            Text(
+                text = "AUTO",
+                color = accent.foreground,
+                fontFamily = MichromaFont,
+                fontSize = 8.sp,
+                letterSpacing = 1.sp,
+                modifier = Modifier
+                    .clickable { onAutoEnhance() }
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            )
+        }
+
+        HorizontalDivider(thickness = 0.5.dp, color = PixColors.HairlineSubtle)
+
+        // Level 2: Text-only tool strip for active category
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 4.dp)
+        ) {
+            items(selectedCategory.tools(), key = { it.id }) { tool ->
                 val selected = tool == selectedTool
                 val modified = abs(tool.get(editState) - tool.defaultValue) > 0.005f
-                Column(
-                    modifier = Modifier
-                        .background(PixColors.Void, RectangleShape)
-                        .border(
-                            width = if (selected) 1.dp else 0.75.dp,
-                            color = if (selected) Color.White else PixColors.HairlineSubtle,
-                            shape = RectangleShape
-                        )
-                        .clickable { onSelectTool(tool) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = tool.label.uppercase(),
-                        color = if (selected) Color.White else PixColors.TextTertiary,
-                        fontFamily = MichromaFont,
-                        fontSize = 8.sp,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(12.dp)
-                            .height(1.5.dp)
-                            .background(if (modified) Color.White else Color.Transparent)
-                    )
-                }
+                StudioTextTab(
+                    label = tool.label,
+                    active = selected,
+                    hasIndicator = modified,
+                    onClick = { onSelectTool(tool) }
+                )
             }
         }
 
+        // Level 3: Real-time analog ruler dial
         AnalogDialSlider(
             label = selectedTool.label,
             value = selectedTool.get(editState),
@@ -717,6 +721,7 @@ private fun HslPanel(
     onUpdateChannel: (Int, HslChannel) -> Unit,
     onCommit: () -> Unit
 ) {
+    val accent = LocalPixAccent.current
     val channels = editState.normalizedHsl()
     val ch = channels[selectedBand]
     val bandColor = Color(HslBand.COLORS[selectedBand])
@@ -752,7 +757,7 @@ private fun HslPanel(
                         modifier = Modifier
                             .width(12.dp)
                             .height(1.5.dp)
-                            .background(if (modified) Color.White else Color.Transparent)
+                            .background(if (modified) accent.foreground else Color.Transparent)
                     )
                 }
             }
@@ -760,14 +765,14 @@ private fun HslPanel(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             listOf("Matiz", "Sat", "Lum").forEachIndexed { idx, name ->
-                StudioToggleChip(
+                StudioTextTab(
                     label = name,
                     active = selectedAxis == idx,
-                    onClick = { onSelectAxis(idx) },
-                    modifier = Modifier.weight(1f)
+                    accentColor = bandColor,
+                    onClick = { onSelectAxis(idx) }
                 )
             }
         }
@@ -813,14 +818,13 @@ private fun OpticsPanel(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             OpticsSubTab.entries.forEach { t ->
-                StudioToggleChip(
+                StudioTextTab(
                     label = t.label,
                     active = subTab == t,
-                    onClick = { onSelectSubTab(t) },
-                    modifier = Modifier.weight(1f)
+                    onClick = { onSelectSubTab(t) }
                 )
             }
         }
@@ -829,10 +833,10 @@ private fun OpticsPanel(
             OpticsSubTab.BOKEH -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     BokehMode.entries.forEach { mode ->
-                        StudioToggleChip(
+                        StudioTextTab(
                             label = if (mode == BokehMode.OFF) "Off" else mode.label,
                             active = editState.bokehMode == mode,
                             onClick = {
@@ -843,8 +847,7 @@ private fun OpticsPanel(
                                         bokehStrength = if (mode != BokehMode.OFF && it.bokehStrength < 0.1f) 0.50f else it.bokehStrength
                                     )
                                 }, true)
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         )
                     }
                 }
@@ -869,18 +872,17 @@ private fun OpticsPanel(
             OpticsSubTab.FISHEYE -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    StudioToggleChip(
+                    StudioTextTab(
                         label = "Cheia",
                         active = !editState.fisheyeCircular,
                         onClick = {
                             feedback.playPolaroidSnap()
                             onUpdateEdit({ it.copy(fisheyeCircular = false) }, true)
-                        },
-                        modifier = Modifier.weight(1f)
+                        }
                     )
-                    StudioToggleChip(
+                    StudioTextTab(
                         label = "Circular",
                         active = editState.fisheyeCircular,
                         onClick = {
@@ -891,8 +893,7 @@ private fun OpticsPanel(
                                     fisheyeStrength = it.fisheyeStrength.coerceAtLeast(0.55f)
                                 )
                             }, true)
-                        },
-                        modifier = Modifier.weight(1f)
+                        }
                     )
                 }
                 AnalogDialSlider(
@@ -909,7 +910,7 @@ private fun OpticsPanel(
 
             OpticsSubTab.CROP -> {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     item {
@@ -925,7 +926,7 @@ private fun OpticsPanel(
                         }
                     }
                     items(CropAspect.entries) { aspect ->
-                        StudioToggleChip(
+                        StudioTextTab(
                             label = aspect.label,
                             active = editState.aspectRatio == aspect,
                             onClick = {
@@ -960,6 +961,7 @@ private fun RecipesPanel(
     onOpenSaveDialog: () -> Unit,
     onOpenImportDialog: () -> Unit
 ) {
+    val accent = LocalPixAccent.current
     val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -967,12 +969,12 @@ private fun RecipesPanel(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .background(Color.White, RectangleShape)
+                    .background(accent.fill, RectangleShape)
                     .clickable {
                         feedback.playUiPop()
                         onOpenSaveDialog()
@@ -984,8 +986,8 @@ private fun RecipesPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PixColors.Void, modifier = Modifier.size(14.dp))
-                    Text("SALVAR", color = PixColors.Void, fontFamily = MichromaFont, fontSize = 8.sp)
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = accent.onFill, modifier = Modifier.size(14.dp))
+                    Text("SALVAR", color = accent.onFill, fontFamily = MichromaFont, fontSize = 8.sp)
                 }
             }
 
@@ -1023,7 +1025,7 @@ private fun RecipesPanel(
                     ) {
                         Text(
                             text = recipe.tag.uppercase(),
-                            color = PixColors.PetrolAccent,
+                            color = accent.foreground,
                             fontFamily = MichromaFont,
                             fontSize = 7.sp
                         )
@@ -1078,6 +1080,7 @@ private fun SaveRecipeDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val accent = LocalPixAccent.current
     var name by remember { mutableStateOf("") }
     var tag by remember { mutableStateOf("Autoral") }
     AlertDialog(
@@ -1100,8 +1103,8 @@ private fun SaveRecipeDialog(
                     singleLine = true,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White,
-                        focusedLabelColor = Color.White,
+                        focusedBorderColor = accent.foreground,
+                        focusedLabelColor = accent.foreground,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White
                     )
@@ -1113,8 +1116,8 @@ private fun SaveRecipeDialog(
                     singleLine = true,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White,
-                        focusedLabelColor = Color.White,
+                        focusedBorderColor = accent.foreground,
+                        focusedLabelColor = accent.foreground,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White
                     )
@@ -1123,7 +1126,7 @@ private fun SaveRecipeDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (name.isNotBlank()) onSave(name, tag) }) {
-                Text("SALVAR", color = Color.White, fontFamily = MichromaFont, fontSize = 10.sp)
+                Text("SALVAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 10.sp)
             }
         },
         dismissButton = {
@@ -1139,6 +1142,7 @@ private fun ImportRecipeDialog(
     onDismiss: () -> Unit,
     onImport: (String) -> Boolean
 ) {
+    val accent = LocalPixAccent.current
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     AlertDialog(
@@ -1158,8 +1162,8 @@ private fun ImportRecipeDialog(
                     isError = error,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.White,
-                        focusedLabelColor = Color.White,
+                        focusedBorderColor = accent.foreground,
+                        focusedLabelColor = accent.foreground,
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White
                     )
@@ -1171,7 +1175,7 @@ private fun ImportRecipeDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (!onImport(code)) error = true }) {
-                Text("IMPORTAR", color = Color.White, fontFamily = MichromaFont, fontSize = 10.sp)
+                Text("IMPORTAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 10.sp)
             }
         },
         dismissButton = {

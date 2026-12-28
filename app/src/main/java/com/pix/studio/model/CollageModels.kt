@@ -149,12 +149,16 @@ enum class FrameStyle(
     )
 }
 
-enum class CollageAspect(val label: String, val ratio: Float) {
-    PORTRAIT_4_5("4:5", 4f / 5f),
-    STORY_9_16("9:16", 9f / 16f),
-    SQUARE_1_1("1:1", 1f),
-    PORTRAIT_3_4("3:4", 3f / 4f),
-    LANDSCAPE_16_9("16:9", 16f / 9f)
+enum class CollageAspect(
+    val label: String,
+    val description: String,
+    val ratio: Float
+) {
+    PORTRAIT_4_5("Feed 4:5", "Instagram Feed (4:5)", 4f / 5f),
+    PORTRAIT_3_4("Grid 3:4", "Instagram Grid (3:4)", 3f / 4f),
+    STORY_9_16("Stories 9:16", "Stories / Reels (9:16)", 9f / 16f),
+    SQUARE_1_1("Post 1:1", "Instagram Quadrado (1:1)", 1f),
+    LANDSCAPE_16_9("Capa 16:9", "Horizontal (16:9)", 16f / 9f)
 }
 
 enum class CollageLayoutMode(val label: String) {
@@ -178,7 +182,11 @@ data class CollageItem(
     val borderColorArgb: Int = 0xFFF7F5F0.toInt(),
     val caption: String = "",
     val captionFont: CaptionFontStyle = CaptionFontStyle.EDITORIAL,
-    val showShadow: Boolean = true
+    val showShadow: Boolean = true,
+    // Framing of the photograph inside its frame aperture
+    val photoZoom: Float = 1f,
+    val photoOffsetX: Float = 0f, // -1f..1f within available crop slack
+    val photoOffsetY: Float = 0f  // -1f..1f within available crop slack
 )
 
 data class CollageState(

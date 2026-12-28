@@ -166,7 +166,7 @@ class CollageRenderer(context: Context) {
                     canvas.drawRect(rect, paint)
                 }
                 // Place photo cleanly inside measured aperture
-                drawCenterCroppedBitmap(canvas, item.bitmap, winRect, 0f)
+                drawCenterCroppedBitmap(canvas, item.bitmap, winRect, 0f, item.photoZoom, item.photoOffsetX, item.photoOffsetY)
                 // Delicate inner recessed cardstock bevel shadow so photo feels tucked inside paper
                 drawInnerBevelShadow(canvas, winRect, max(2f, cardW * 0.008f))
             }
@@ -177,7 +177,7 @@ class CollageRenderer(context: Context) {
                     color = item.borderColorArgb
                 }
                 canvas.drawRoundRect(rect, corner, corner, bgPaint)
-                drawCenterCroppedBitmap(canvas, item.bitmap, winRect, corner * 0.35f)
+                drawCenterCroppedBitmap(canvas, item.bitmap, winRect, corner * 0.35f, item.photoZoom, item.photoOffsetX, item.photoOffsetY)
                 drawInnerHairlineBorder(canvas, winRect, item.borderColorArgb)
             }
 
@@ -189,9 +189,9 @@ class CollageRenderer(context: Context) {
                     val corner = cardW * style.cornerRadiusRatio
                     canvas.drawRoundRect(rect, corner, corner, bgPaint)
                     drawFilmSprockets(canvas, rect, cardW, cardH, item.borderColorArgb)
-                    drawCenterCroppedBitmap(canvas, item.bitmap, winRect, corner * 0.3f)
+                    drawCenterCroppedBitmap(canvas, item.bitmap, winRect, corner * 0.3f, item.photoZoom, item.photoOffsetX, item.photoOffsetY)
                 } else if (style == FrameStyle.BORDERLESS) {
-                    drawCenterCroppedBitmap(canvas, item.bitmap, winRect, cardW * style.cornerRadiusRatio)
+                    drawCenterCroppedBitmap(canvas, item.bitmap, winRect, cardW * style.cornerRadiusRatio, item.photoZoom, item.photoOffsetX, item.photoOffsetY)
                 } else {
                     val corner = cardW * style.cornerRadiusRatio
                     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -199,7 +199,7 @@ class CollageRenderer(context: Context) {
                     }
                     canvas.drawRoundRect(rect, corner, corner, bgPaint)
                     val innerCorner = (corner - cardW * 0.025f).coerceAtLeast(0f)
-                    drawCenterCroppedBitmap(canvas, item.bitmap, winRect, innerCorner)
+                    drawCenterCroppedBitmap(canvas, item.bitmap, winRect, innerCorner, item.photoZoom, item.photoOffsetX, item.photoOffsetY)
                 }
             }
         }
@@ -245,7 +245,10 @@ class CollageRenderer(context: Context) {
         canvas: Canvas,
         bmp: Bitmap,
         dest: RectF,
-        cornerRadius: Float
+        cornerRadius: Float,
+        photoZoom: Float = 1f,
+        photoOffsetX: Float = 0f,
+        photoOffsetY: Float = 0f
     ) {
         canvas.save()
         if (cornerRadius > 0.5f) {
@@ -257,15 +260,26 @@ class CollageRenderer(context: Context) {
 
         val srcAspect = bmp.width.toFloat() / max(1, bmp.height).toFloat()
         val dstAspect = dest.width() / max(1f, dest.height())
-        val srcRect = if (srcAspect > dstAspect) {
-            val cropW = (bmp.height * dstAspect).roundToInt()
-            val x0 = (bmp.width - cropW) / 2
-            Rect(x0, 0, x0 + cropW, bmp.height)
+        val baseCropW: Float
+        val baseCropH: Float
+        if (srcAspect > dstAspect) {
+            baseCropH = bmp.height.toFloat()
+            baseCropW = baseCropH * dstAspect
         } else {
-            val cropH = (bmp.width / dstAspect).roundToInt()
-            val y0 = (bmp.height - cropH) / 2
-            Rect(0, y0, bmp.width, y0 + cropH)
+            baseCropW = bmp.width.toFloat()
+            baseCropH = baseCropW / dstAspect
         }
+
+        val z = photoZoom.coerceIn(1f, 3f)
+        val cropW = (baseCropW / z).roundToInt().coerceIn(1, bmp.width)
+        val cropH = (baseCropH / z).roundToInt().coerceIn(1, bmp.height)
+        val slackX = (bmp.width - cropW).coerceAtLeast(0)
+        val slackY = (bmp.height - cropH).coerceAtLeast(0)
+
+        // photoOffsetX/Y in -1..1 maps linearly within the safe crop slack so no blank edges ever appear
+        val x0 = (slackX * 0.5f * (1f - photoOffsetX.coerceIn(-1f, 1f))).roundToInt().coerceIn(0, slackX)
+        val y0 = (slackY * 0.5f * (1f - photoOffsetY.coerceIn(-1f, 1f))).roundToInt().coerceIn(0, slackY)
+        val srcRect = Rect(x0, y0, x0 + cropW, y0 + cropH)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(bmp, srcRect, dest, paint)

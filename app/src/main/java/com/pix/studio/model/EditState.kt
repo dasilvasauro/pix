@@ -152,34 +152,51 @@ data class EditState(
     }
 }
 
+enum class AdjustCategory(val label: String) {
+    LIGHT("Luz"),
+    COLOR("Cor"),
+    DETAIL("Detalhe"),
+    TONES("Tons");
+
+    fun tools(): List<AdjustTool> = AdjustTool.entries.filter { it.category == this }
+}
+
 enum class AdjustTool(
     val id: String,
     val label: String,
+    val category: AdjustCategory,
     val min: Float = -1f,
     val max: Float = 1f,
     val defaultValue: Float = 0f,
     val unitSuffix: String = ""
 ) {
-    EXPOSURE("exposure", "Exposição", -1f, 1f, 0f),
-    CONTRAST("contrast", "Contraste", -1f, 1f, 0f),
-    HIGHLIGHTS("highlights", "Realces", -1f, 1f, 0f),
-    SHADOWS("shadows", "Sombras", -1f, 1f, 0f),
-    WHITES("whites", "Brancos", -1f, 1f, 0f),
-    BLACKS("blacks", "Pretos", -1f, 1f, 0f),
-    TEMPERATURE("temperature", "Temperatura", -1f, 1f, 0f),
-    TINT("tint", "Matiz", -1f, 1f, 0f),
-    VIBRANCE("vibrance", "Vibração", -1f, 1f, 0f),
-    SATURATION("saturation", "Saturação", -1f, 1f, 0f),
-    SKIN_TONE("skinTone", "Tom de Pele", -1f, 1f, 0f),
-    SHARPNESS("sharpness", "Nitidez", 0f, 1f, 0f),
-    CLARITY("clarity", "Estrutura", -1f, 1f, 0f),
-    DENOISE("denoise", "Ruído", 0f, 1f, 0f),
-    GRAIN("grain", "Granulação", 0f, 1f, 0f),
-    FADE("fade", "Fade", 0f, 1f, 0f),
-    VIGNETTE("vignette", "Vinheta", -1f, 1f, 0f),
-    SHADOW_TINT("shadowTintStrength", "Cor Sombras", 0f, 1f, 0f),
-    HIGHLIGHT_TINT("highlightTintStrength", "Cor Realces", 0f, 1f, 0f),
-    CHROMATIC("chromaticAberration", "Aberração", 0f, 1f, 0f);
+    // Luz
+    EXPOSURE("exposure", "Exposição", AdjustCategory.LIGHT, -1f, 1f, 0f),
+    CONTRAST("contrast", "Contraste", AdjustCategory.LIGHT, -1f, 1f, 0f),
+    HIGHLIGHTS("highlights", "Realces", AdjustCategory.LIGHT, -1f, 1f, 0f),
+    SHADOWS("shadows", "Sombras", AdjustCategory.LIGHT, -1f, 1f, 0f),
+    WHITES("whites", "Brancos", AdjustCategory.LIGHT, -1f, 1f, 0f),
+    BLACKS("blacks", "Pretos", AdjustCategory.LIGHT, -1f, 1f, 0f),
+    FADE("fade", "Fade", AdjustCategory.LIGHT, 0f, 1f, 0f),
+
+    // Cor
+    TEMPERATURE("temperature", "Temp", AdjustCategory.COLOR, -1f, 1f, 0f),
+    TINT("tint", "Matiz", AdjustCategory.COLOR, -1f, 1f, 0f),
+    VIBRANCE("vibrance", "Vibração", AdjustCategory.COLOR, -1f, 1f, 0f),
+    SATURATION("saturation", "Saturação", AdjustCategory.COLOR, -1f, 1f, 0f),
+    SKIN_TONE("skinTone", "Pele", AdjustCategory.COLOR, -1f, 1f, 0f),
+
+    // Detalhe
+    SHARPNESS("sharpness", "Nitidez", AdjustCategory.DETAIL, 0f, 1f, 0f),
+    CLARITY("clarity", "Estrutura", AdjustCategory.DETAIL, -1f, 1f, 0f),
+    DENOISE("denoise", "Ruído", AdjustCategory.DETAIL, 0f, 1f, 0f),
+    GRAIN("grain", "Grão", AdjustCategory.DETAIL, 0f, 1f, 0f),
+
+    // Tons & Óptica
+    VIGNETTE("vignette", "Vinheta", AdjustCategory.TONES, -1f, 1f, 0f),
+    SHADOW_TINT("shadowTintStrength", "Sombras+", AdjustCategory.TONES, 0f, 1f, 0f),
+    HIGHLIGHT_TINT("highlightTintStrength", "Realces+", AdjustCategory.TONES, 0f, 1f, 0f),
+    CHROMATIC("chromaticAberration", "Aberração", AdjustCategory.TONES, 0f, 1f, 0f);
 
     fun get(state: EditState): Float = when (this) {
         EXPOSURE -> state.exposure

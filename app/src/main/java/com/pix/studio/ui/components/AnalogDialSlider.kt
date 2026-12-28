@@ -35,17 +35,14 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.feedback.AsmrFeedbackEngine
+import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Pure AMOLED straight-line analog dial slider with:
- *  - Precision vertical ruler ticks
- *  - Magnetic snap-to-zero detent
- *  - Double-tap or value-box tap to reset
- *  - Tactile click audio + haptic feedback on detent steps
+ * Pure AMOLED straight-line analog dial slider synced to the active Pix accent color.
  */
 @Composable
 fun AnalogDialSlider(
@@ -60,7 +57,7 @@ fun AnalogDialSlider(
         val display = (v * 100f).roundToInt()
         if (display > 0 && min < 0f) "+$display" else "$display"
     },
-    accentColor: Color = Color.White,
+    accentColor: Color = LocalPixAccent.current.foreground,
     onValueChangeFinished: () -> Unit = {},
     onValueChange: (Float) -> Unit
 ) {
@@ -240,7 +237,6 @@ fun AnalogDialSlider(
                     )
                 }
 
-                // Crisp square vertical needle indicator
                 drawLine(
                     color = if (isModified) accentColor else Color.White,
                     start = Offset(valX, cy - h * 0.45f),
@@ -254,8 +250,54 @@ fun AnalogDialSlider(
 }
 
 /**
- * Pure VSCO square button — no background fill or shadow,
- * only bright white text/border when active and dimmed text/border when inactive.
+ * Clean editorial text-only tab — no border box, no shadow.
+ * Active state shows bright foreground + thin accent underline.
+ */
+@Composable
+fun StudioTextTab(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    hasIndicator: Boolean = false,
+    accentColor: Color = LocalPixAccent.current.foreground
+) {
+    val fg by animateColorAsState(
+        targetValue = if (active) Color.White else PixColors.TextTertiary,
+        label = "textTabFg"
+    )
+    Column(
+        modifier = modifier
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label.uppercase(),
+            color = fg,
+            fontFamily = MichromaFont,
+            fontSize = 8.sp,
+            letterSpacing = 0.7.sp,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(if (active) 20.dp else if (hasIndicator) 8.dp else 0.dp)
+                .height(1.5.dp)
+                .background(
+                    when {
+                        active -> accentColor
+                        hasIndicator -> accentColor.copy(alpha = 0.75f)
+                        else -> Color.Transparent
+                    }
+                )
+        )
+    }
+}
+
+/**
+ * Square bordered action chip used where explicit framed buttons are clearest.
  */
 @Composable
 fun StudioToggleChip(
@@ -264,12 +306,13 @@ fun StudioToggleChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val accent = LocalPixAccent.current
     val fg by animateColorAsState(
-        targetValue = if (active) PixColors.TextPrimary else PixColors.TextTertiary,
+        targetValue = if (active) Color.White else PixColors.TextTertiary,
         label = "chipFg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (active) PixColors.TextPrimary else PixColors.HairlineSubtle,
+        targetValue = if (active) accent.foreground else PixColors.HairlineSubtle,
         label = "chipBorder"
     )
     Box(

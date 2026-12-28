@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.HorizontalDivider
@@ -23,33 +25,41 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.BuildConfig
+import com.pix.studio.model.AccentOption
+import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 
 /**
- * Minimal pure AMOLED Settings screen with straight architectural lines.
+ * Minimal pure AMOLED Settings screen:
+ *  - Accent color configuration (Sistema / Azul Marinho / Branco / Laranja / Vermelho / Amarelo)
+ *  - Interface sounds & tactile vibration toggles
  */
 @Composable
 fun SettingsScreen(
     soundEnabled: Boolean,
     hapticsEnabled: Boolean,
+    accentOption: AccentOption,
+    onSelectAccent: (AccentOption) -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onBack: () -> Unit
 ) {
+    val accent = LocalPixAccent.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(PixColors.Void)
+            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
+            .padding(bottom = 28.dp)
     ) {
-        // Straight-line top bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -82,6 +92,77 @@ fun SettingsScreen(
         }
 
         HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
+
+        // Accent color selector
+        Text(
+            text = "COR DE ACENTO",
+            color = PixColors.TextTertiary,
+            fontFamily = MichromaFont,
+            fontSize = 9.sp,
+            letterSpacing = 1.4.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+        )
+
+        AccentOption.entries.forEach { option ->
+            val selected = option == accentOption
+            val previewSwatch = option.staticPalette().swatch
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectAccent(option) }
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .background(previewSwatch, RectangleShape)
+                            .border(
+                                width = if (selected) 1.5.dp else 0.75.dp,
+                                color = if (selected) PixColors.TextPrimary else PixColors.Hairline,
+                                shape = RectangleShape
+                            )
+                    )
+                    Column {
+                        Text(
+                            text = option.label,
+                            color = if (selected) PixColors.TextPrimary else PixColors.TextSecondary,
+                            fontFamily = MichromaFont,
+                            fontSize = 11.sp
+                        )
+                        if (option == AccentOption.SYSTEM) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Dinâmico do celular (padrão: azul marinho)",
+                                color = PixColors.TextTertiary,
+                                fontFamily = MichromaFont,
+                                fontSize = 8.sp
+                            )
+                        }
+                    }
+                }
+
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 16.dp, height = 2.dp)
+                            .background(accent.foreground)
+                    )
+                }
+            }
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = PixColors.HairlineSubtle,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Feedback section
         Text(
@@ -159,6 +240,7 @@ private fun SettingToggleRow(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val accent = LocalPixAccent.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -185,10 +267,10 @@ private fun SettingToggleRow(
 
         Box(
             modifier = Modifier
-                .background(if (enabled) Color.White else PixColors.Void, RectangleShape)
+                .background(if (enabled) accent.fill else PixColors.Void, RectangleShape)
                 .border(
                     width = 0.75.dp,
-                    color = if (enabled) Color.White else PixColors.Hairline,
+                    color = if (enabled) accent.fill else PixColors.Hairline,
                     shape = RectangleShape
                 )
                 .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -196,7 +278,7 @@ private fun SettingToggleRow(
         ) {
             Text(
                 text = if (enabled) "ON" else "OFF",
-                color = if (enabled) PixColors.Void else PixColors.TextTertiary,
+                color = if (enabled) accent.onFill else PixColors.TextTertiary,
                 fontFamily = MichromaFont,
                 fontSize = 9.sp,
                 letterSpacing = 1.sp

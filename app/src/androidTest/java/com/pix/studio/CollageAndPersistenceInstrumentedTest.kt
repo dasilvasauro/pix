@@ -143,4 +143,51 @@ class CollageAndPersistenceInstrumentedTest {
         val afterDelete = repo.deleteRecipe("inst_test_recipe")
         assertTrue(afterDelete.none { it.id == "inst_test_recipe" })
     }
+
+    @Test
+    fun collagePhotoZoomPanAndCustomBackgroundColorRenderAccurately() {
+        val renderer = CollageRenderer(context)
+        // Left half pure red, right half pure blue
+        val splitPhoto = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        val c = Canvas(splitPhoto)
+        val p = Paint()
+        p.color = Color.rgb(220, 30, 30)
+        c.drawRect(0f, 0f, 200f, 400f, p)
+        p.color = Color.rgb(30, 60, 220)
+        c.drawRect(200f, 0f, 400f, 400f, p)
+
+        val customBg = Color.rgb(58, 28, 74)
+        val stateLeft = CollageState(
+            aspect = CollageAspect.SQUARE_1_1,
+            backgroundColorArgb = customBg,
+            items = listOf(
+                CollageItem(
+                    id = "framed",
+                    bitmap = splitPhoto,
+                    x = 0.5f,
+                    y = 0.5f,
+                    scale = 0.5f,
+                    frameStyle = FrameStyle.BORDERLESS,
+                    photoZoom = 2.2f,
+                    photoOffsetX = 1.0f // show left (red) side
+                )
+            )
+        )
+        val stateRight = stateLeft.copy(
+            items = listOf(stateLeft.items[0].copy(photoOffsetX = -1.0f)) // show right (blue) side
+        )
+
+        val bmpLeft = renderer.renderCollage(stateLeft, targetWidth = 400)
+        val bmpRight = renderer.renderCollage(stateRight, targetWidth = 400)
+
+        // Confirm custom background color painted in corner
+        val bgPx = bmpLeft.getPixel(10, 10)
+        assertTrue("Custom background color must render accurately", abs(Color.red(bgPx) - 58) < 4 && abs(Color.blue(bgPx) - 74) < 4)
+
+        // Confirm zoom + pan inside frame shifts visible photo region
+        val leftCenter = bmpLeft.getPixel(200, 200)
+        val rightCenter = bmpRight.getPixel(200, 200)
+        assertTrue("Left-panned photo center should be red", Color.red(leftCenter) > Color.blue(leftCenter) + 100)
+        assertTrue("Right-panned photo center should be blue", Color.blue(rightCenter) > Color.red(rightCenter) + 100)
+    }
 }

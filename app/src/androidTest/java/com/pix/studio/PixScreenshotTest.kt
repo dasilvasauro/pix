@@ -12,7 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.pix.studio.model.BokehMode
+import com.pix.studio.model.AccentOption
 import com.pix.studio.model.HslChannel
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,7 +35,7 @@ class PixScreenshotTest {
 
     private fun saveScreenshot(filename: String) {
         composeRule.waitForIdle()
-        Thread.sleep(800)
+        Thread.sleep(750)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bmp = instrumentation.uiAutomation.takeScreenshot()
             ?: error("uiAutomation.takeScreenshot() returned null for $filename")
@@ -74,18 +74,23 @@ class PixScreenshotTest {
         val portrait = loadTestAsset("sample_portrait.jpg")
         val coffee = loadTestAsset("sample_coffee.jpg")
 
-        // 1) Pure AMOLED Home (Michroma, no STUDIO, no ASMR)
+        // Use strong Navy default explicitly so screenshots demonstrate the vivid navy fallback
+        composeRule.runOnIdle {
+            composeRule.activity.pixViewModel.setAccentOption(AccentOption.NAVY)
+        }
+
+        // 1) Scrollable Home (Navy accent + Michroma)
         composeRule.onNodeWithText("PIX").fetchSemanticsNode()
         saveScreenshot("01_home.png")
 
-        // 2) Settings Screen
+        // 2) Settings with Accent Color picker + Sound + Haptics
         composeRule.onNodeWithContentDescription("Configurações").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.SETTINGS
         }
         saveScreenshot("02_settings.png")
 
-        // 3) Editor — iPhone filter + square thumbnails + shadowless nav
+        // 3) Editor — iPhone filter + accent SALVAR
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadBitmapForTesting(portrait)
         }
@@ -96,7 +101,7 @@ class PixScreenshotTest {
         Thread.sleep(900)
         saveScreenshot("03_editor_iphone_filter.png")
 
-        // 4) Editor — Ajustes + Dial
+        // 4) Editor — Clean 2-level text-only Adjustments hierarchy
         composeRule.onNodeWithText("AJUSTES").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.updateEditState(
@@ -105,9 +110,9 @@ class PixScreenshotTest {
             )
         }
         Thread.sleep(800)
-        saveScreenshot("04_editor_adjust_dial.png")
+        saveScreenshot("04_editor_adjust_hierarchy.png")
 
-        // 5) Editor — 8-Channel HSL
+        // 5) Editor — HSL with clean text-only tabs
         composeRule.onNodeWithText("HSL").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.updateEditState({ cur ->
@@ -119,23 +124,7 @@ class PixScreenshotTest {
         Thread.sleep(700)
         saveScreenshot("05_editor_hsl.png")
 
-        // 6) Editor — Óptica (smoother 64-sample Bokeh)
-        composeRule.onNodeWithText("ÓPTICA").performClick()
-        composeRule.runOnIdle {
-            composeRule.activity.pixViewModel.updateEditState({
-                it.copy(
-                    bokehMode = BokehMode.RADIAL,
-                    bokehStrength = 0.72f,
-                    bokehFocusX = 0.50f,
-                    bokehFocusY = 0.42f,
-                    bokehFocusRadius = 0.24f
-                )
-            }, commitHistory = true)
-        }
-        Thread.sleep(1200)
-        saveScreenshot("06_editor_optics_bokeh.png")
-
-        // 7) Collage — Molduras (Real Nano Banana Polaroid + Flat 2D Dusty Rose)
+        // 6) Collage — Rotation Assistant precision dial + alignment guides + degree badge
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadCollageForTesting(listOf(portrait, coffee))
         }
@@ -143,13 +132,25 @@ class PixScreenshotTest {
             composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.COLLAGE &&
                 composeRule.activity.pixViewModel.uiState.value.collageState.items.size == 2
         }
-        composeRule.onNodeWithText("EXPORTAR").fetchSemanticsNode()
-        Thread.sleep(1000)
-        saveScreenshot("07_collage_polaroids.png")
-
-        // 8) Collage — Cores (square swatches + FOTO palette + compact HSV dials)
-        composeRule.onNodeWithText("CORES").performClick()
+        composeRule.onNodeWithText("AJUSTAR").performClick()
+        composeRule.runOnIdle {
+            composeRule.activity.pixViewModel.setSelectedRotation(0f)
+        }
         Thread.sleep(800)
-        saveScreenshot("08_collage_colors.png")
+        saveScreenshot("06_collage_adjust_rotation.png")
+
+        // 7) Collage — Cores -> FUNDO full HSV color picker on a custom background color
+        composeRule.onNodeWithText("CORES").performClick()
+        composeRule.onNodeWithText("FUNDO").performClick()
+        composeRule.runOnIdle {
+            composeRule.activity.pixViewModel.setCollageBackground(0xFF1F2B3D.toInt())
+        }
+        Thread.sleep(700)
+        saveScreenshot("07_collage_bg_color_picker.png")
+
+        // 8) Collage — Layout tab with Instagram sizes
+        composeRule.onNodeWithText("LAYOUT").performClick()
+        Thread.sleep(700)
+        saveScreenshot("08_collage_instagram_layout.png")
     }
 }

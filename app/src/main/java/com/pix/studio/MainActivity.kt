@@ -36,6 +36,7 @@ import com.pix.studio.ui.screens.CollageScreen
 import com.pix.studio.ui.screens.EditorScreen
 import com.pix.studio.ui.screens.SettingsScreen
 import com.pix.studio.ui.screens.StudioHomeScreen
+import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 import com.pix.studio.ui.theme.PixTheme
@@ -53,8 +54,10 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            PixTheme {
-                val uiState by viewModel.uiState.collectAsState()
+            val uiState by viewModel.uiState.collectAsState()
+
+            PixTheme(accentOption = uiState.accentOption) {
+                val accent = LocalPixAccent.current
 
                 val singlePhotoPicker = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickVisualMedia()
@@ -110,6 +113,8 @@ class MainActivity : ComponentActivity() {
                             PixDestination.SETTINGS -> SettingsScreen(
                                 soundEnabled = uiState.soundEnabled,
                                 hapticsEnabled = uiState.hapticsEnabled,
+                                accentOption = uiState.accentOption,
+                                onSelectAccent = viewModel::setAccentOption,
                                 onToggleSound = viewModel::toggleSound,
                                 onToggleHaptics = viewModel::toggleHaptics,
                                 onBack = { viewModel.navigate(PixDestination.HOME) }
@@ -143,6 +148,10 @@ class MainActivity : ComponentActivity() {
                                 onAddPhotos = launchMultiPhoto,
                                 onSelectItem = viewModel::selectCollageItem,
                                 onTransformItem = viewModel::transformCollageItem,
+                                onSetRotation = viewModel::setSelectedRotation,
+                                onAdjustPhotoFraming = viewModel::adjustSelectedPhotoFraming,
+                                onSetPhotoZoom = viewModel::setSelectedPhotoZoom,
+                                onResetPhotoFraming = viewModel::resetSelectedPhotoFraming,
                                 onSetFrameStyle = viewModel::setSelectedFrameStyle,
                                 onSetBorderColor = viewModel::setSelectedBorderColor,
                                 onSetCaption = viewModel::setSelectedCaption,
@@ -156,7 +165,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Minimal straight-line AMOLED toast
                     AnimatedVisibility(
                         visible = uiState.statusMessage != null,
                         enter = fadeIn(tween(150)) + slideInVertically { it / 2 },
@@ -169,7 +177,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .background(PixColors.Void, RectangleShape)
-                                .border(0.75.dp, PixColors.TextPrimary, RectangleShape)
+                                .border(0.75.dp, accent.foreground, RectangleShape)
                                 .padding(horizontal = 16.dp, vertical = 9.dp)
                         ) {
                             Text(
