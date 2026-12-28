@@ -95,13 +95,18 @@ object AsmrWaveSynthesizer {
     }
 
     fun synthesizeUiPop(): ByteArray {
-        val count = (SAMPLE_RATE * 0.022).toInt()
+        val count = (SAMPLE_RATE * 0.016).toInt()
         val samples = FloatArray(count)
+        val rng = Random(31)
+        var lp = 0.0
         for (i in 0 until count) {
             val t = i.toDouble() / SAMPLE_RATE
-            val freq = 520.0 + (1.0 - exp(-t * 180.0)) * 380.0
-            val env = exp(-t * 260.0) * (1.0 - exp(-t * 1800.0))
-            samples[i] = (env * sin(2.0 * PI * freq * t) * 0.65).toFloat()
+            val n = rng.nextDouble(-1.0, 1.0)
+            lp = lp * 0.62 + n * 0.38
+            val brushed = exp(-t * 950.0) * lp * 0.50
+            val body = exp(-t * 520.0) * sin(2.0 * PI * 270.0 * t) * 0.34
+            val edge = exp(-t * 1600.0) * sin(2.0 * PI * 1850.0 * t) * 0.16
+            samples[i] = ((brushed + body + edge) * 0.62).toFloat()
         }
         return encodeWav(samples, SAMPLE_RATE)
     }
@@ -272,14 +277,14 @@ class AsmrFeedbackEngine(context: Context) {
 
     fun playUiPop() {
         if (soundEnabled && popId != 0) {
-            soundPool?.play(popId, 0.28f, 0.28f, 1, 0, 1.02f)
+            soundPool?.play(popId, 0.15f, 0.15f, 1, 0, 1.0f)
         }
         if (hapticsEnabled) {
             vibratePrimitiveOrOneShot(
                 primitive = VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-                primitiveScale = 0.35f,
-                fallbackMs = 7L,
-                fallbackAmp = 40
+                primitiveScale = 0.26f,
+                fallbackMs = 5L,
+                fallbackAmp = 30
             )
         }
     }

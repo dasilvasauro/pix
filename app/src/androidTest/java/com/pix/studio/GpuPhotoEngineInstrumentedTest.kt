@@ -157,6 +157,28 @@ class GpuPhotoEngineInstrumentedTest {
     }
 
     @Test
+    fun offCenterFisheyeShiftsDomeToTargetQuadrant() = runBlocking {
+        val src = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(215, 200, 180)) }
+        val out = engine.render(
+            src,
+            EditState(
+                fisheyeStrength = 0.75f,
+                fisheyeCircular = true,
+                fisheyeCenterX = 0.25f,
+                fisheyeCenterY = 0.25f
+            ),
+            maxDimension = 240
+        )
+        assertTrue(engine.isUsingGpu)
+        val topLeftLum = lumaOf(out.getPixel(60, 60))
+        val bottomRightLum = lumaOf(out.getPixel(210, 210))
+        assertTrue(
+            "Off-center fisheye must keep top-left dome bright ($topLeftLum) and bottom-right masked ($bottomRightLum)",
+            topLeftLum > 140.0 && bottomRightLum < 10.0
+        )
+    }
+
+    @Test
     fun radialBokehBlursOuterCornerMoreThanFocalCenter() = runBlocking {
         val size = 256
         val checker = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

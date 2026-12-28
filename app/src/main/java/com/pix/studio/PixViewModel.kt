@@ -2,6 +2,7 @@ package com.pix.studio
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,8 +18,12 @@ import com.pix.studio.model.CollageAspect
 import com.pix.studio.model.CollageItem
 import com.pix.studio.model.CollageLayoutMode
 import com.pix.studio.model.CollageState
+import com.pix.studio.model.CollectionPhoto
+import com.pix.studio.model.CollectionRepository
 import com.pix.studio.model.EditState
+import com.pix.studio.model.FilterCategory
 import com.pix.studio.model.FrameStyle
+import com.pix.studio.model.PhotoFormatFilter
 import com.pix.studio.model.PixPreferences
 import com.pix.studio.model.Recipe
 import com.pix.studio.model.RecipeRepository
@@ -40,6 +45,7 @@ import kotlin.math.roundToInt
 
 enum class PixDestination {
     HOME,
+    COLLECTION,
     EDITOR,
     COLLAGE,
     SETTINGS
@@ -50,6 +56,11 @@ data class PixUiState(
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val accentOption: AccentOption = AccentOption.SYSTEM,
+    val hasPlayedLaunchFlash: Boolean = false,
+
+    // Global elegant top loading bar
+    val loadingLabel: String? = null,
+    val loadingProgress: Float? = null,
 
     // Editor state
     val sourceBitmap: Bitmap? = null,
@@ -61,13 +72,28 @@ data class PixUiState(
     val isLoadingImage: Boolean = false,
     val isExporting: Boolean = false,
 
-    // Recipes
+    // Batch editing (from Collection, max 10)
+    val activeBatchPhotos: List<CollectionPhoto> = emptyList(),
+    val activeBatchIndex: Int = 0,
+    val batchThumbnails: Map<String, Bitmap> = emptyMap(),
+
+    // Collection screen
+    val collectionPhotos: List<CollectionPhoto> = emptyList(),
+    val collectionThumbs: Map<String, Bitmap> = emptyMap(),
+    val collectionFormatFilter: PhotoFormatFilter = PhotoFormatFilter.ALL,
+    val selectedBatchIds: List<String> = emptyList(),
+
+    // Recipes & Folders
     val recipes: List<Recipe> = emptyList(),
+    val recipeFolders: List<String> = emptyList(),
+    val recipeThumbnails: Map<String, Bitmap> = emptyMap(),
+    val defaultReferenceBitmap: Bitmap? = null,
     val pendingRecipeToApply: Recipe? = null,
 
     // Collage state
     val collageState: CollageState = CollageState(),
     val extractedColors: List<Int> = emptyList(),
+    val harmoniousColors: List<Int> = emptyList(),
     val isExportingCollage: Boolean = false,
 
     // Ephemeral toast message
@@ -84,19 +110,22 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     val collageRenderer = CollageRenderer(application)
     private val gpuEngine = GpuPhotoEngine()
     private val recipeRepository = RecipeRepository(application)
+    private val collectionRepository = CollectionRepository(application)
 
     private val _uiState = MutableStateFlow(
         PixUiState(
             soundEnabled = prefs.soundEnabled,
             hapticsEnabled = prefs.hapticsEnabled,
             accentOption = prefs.accentOption,
-            recipes = recipeRepository.loadAll()
+            recipes = recipeRepository.loadAll(),
+            recipeFolders = recipeRepository.loadFolders()
         )
     )
     val uiState: StateFlow<PixUiState> = _uiState.asStateFlow()
 
     // Pre-downscaled bitmap used during active slider drags for real-time 60fps-feel rendering
     private var interactiveSourceBitmap: Bitmap? = null
+    private var currentActiveFilterCategory: FilterCategory = FilterCategory.CAMERAS
 
     // Conflated non-cancelling GPU render trigger (false = fast interactive 720px, true = crisp 1440px)
     private val renderRequests = MutableSharedFlow<Boolean>(
@@ -108,6 +137,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     private val undoStack = ArrayDeque<EditState>()
     private val redoStack = ArrayDeque<EditState>()
     private var thumbJob: Job? = null
+    private var recipeThumbJob: Job? = null
     private var messageJob: Job? = null
     private var lastCommittedState: EditState = EditState.DEFAULT
 
@@ -124,12 +154,47 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                     state = targetState,
                     maxDimension = maxDim
                 )
-                // Only drop frame if a brand-new photo replaced sourceBitmap
                 if (_uiState.value.sourceBitmap === fullSrc) {
                     _uiState.update { it.copy(previewBitmap = rendered) }
                 }
             }
         }
+        // Load default cafe reference photo for Recipe live previews immediately
+        viewModelScope.launch {
+            val refBmp = withContext(Dispatchers.IO) {
+                loadDefaultReferenceBitmap()
+            }
+            if (refBmp != null) {
+                _uiState.update { it.copy(defaultReferenceBitmap = refBmp) }
+                refreshRecipeThumbnails(refBmp)
+            }
+        }
+    }
+
+    private fun loadDefaultReferenceBitmap(): Bitmap? {
+        return try {
+            getApplication<Application>().assets
+                .open("reference/recipe_reference_cafe.jpg")
+                .use { BitmapFactory.decodeStream(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun beginLoading(label: String, progress: Float? = null) {
+        _uiState.update { it.copy(loadingLabel = label, loadingProgress = progress) }
+    }
+
+    private fun updateLoading(label: String, progress: Float?) {
+        _uiState.update { it.copy(loadingLabel = label, loadingProgress = progress) }
+    }
+
+    private fun endLoading() {
+        _uiState.update { it.copy(loadingLabel = null, loadingProgress = null) }
+    }
+
+    fun markLaunchFlashPlayed() {
+        _uiState.update { it.copy(hasPlayedLaunchFlash = true) }
     }
 
     private fun prepareInteractiveBitmap(source: Bitmap): Bitmap {
@@ -148,6 +213,19 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     fun navigate(destination: PixDestination) {
         feedback.playUiPop()
         _uiState.update { it.copy(destination = destination) }
+        if (destination == PixDestination.HOME) {
+            // Ensure recipe thumbnails stay fresh with current photo or default cafe
+            val targetRef = interactiveSourceBitmap ?: _uiState.value.defaultReferenceBitmap
+            if (targetRef != null && _uiState.value.recipeThumbnails.size < _uiState.value.recipes.size) {
+                refreshRecipeThumbnails(targetRef)
+            }
+        }
+    }
+
+    fun openCollection() {
+        feedback.playUiPop()
+        _uiState.update { it.copy(destination = PixDestination.COLLECTION) }
+        refreshCollection()
     }
 
     fun setAccentOption(option: AccentOption) {
@@ -184,10 +262,243 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Collection & Batch Editing ---
+
+    fun refreshCollection() {
+        viewModelScope.launch {
+            beginLoading("CARREGANDO COLEÇÃO", null)
+            val photos = collectionRepository.loadAllPhotos()
+            val validIds = photos.mapTo(HashSet()) { it.id }
+            _uiState.update { st ->
+                st.copy(
+                    collectionPhotos = photos,
+                    selectedBatchIds = st.selectedBatchIds.filter { it in validIds }
+                )
+            }
+            endLoading()
+
+            // Load thumbnails progressively
+            val cache = _uiState.value.collectionThumbs.toMutableMap()
+            for (photo in photos) {
+                if (cache.containsKey(photo.id)) continue
+                val thumb = collectionRepository.loadThumbBitmap(photo, targetSize = 260)
+                if (thumb != null) {
+                    cache[photo.id] = thumb
+                    if (cache.size % 3 == 0 || cache.size == photos.size) {
+                        _uiState.update { it.copy(collectionThumbs = cache.toMap()) }
+                    }
+                }
+            }
+            _uiState.update { it.copy(collectionThumbs = cache.toMap()) }
+        }
+    }
+
+    fun setCollectionFormatFilter(filter: PhotoFormatFilter) {
+        feedback.playUiPop()
+        _uiState.update { it.copy(collectionFormatFilter = filter) }
+    }
+
+    fun stagePhotosToCollection(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val capped = uris.take(CollectionRepository.MAX_BATCH_SELECTION)
+            var added = 0
+            capped.forEachIndexed { idx, uri ->
+                updateLoading(
+                    label = "ADICIONANDO ${idx + 1}/${capped.size}",
+                    progress = (idx.toFloat() / capped.size.toFloat())
+                )
+                val staged = collectionRepository.stageUri(uri)
+                if (staged != null) added++
+            }
+            endLoading()
+            feedback.playPolaroidSnap()
+            if (added > 0) {
+                showMessage("$added foto(s) na coleção")
+            } else {
+                showMessage("Erro ao adicionar fotos")
+            }
+            refreshCollection()
+        }
+    }
+
+    fun removeStagedPhoto(id: String) {
+        feedback.playUiPop()
+        collectionRepository.removeStagedPhoto(id)
+        _uiState.update { st ->
+            st.copy(
+                collectionPhotos = st.collectionPhotos.filterNot { it.id == id },
+                collectionThumbs = st.collectionThumbs - id,
+                selectedBatchIds = st.selectedBatchIds - id
+            )
+        }
+        showMessage("Removida da fila")
+    }
+
+    fun toggleBatchSelection(id: String) {
+        val cur = _uiState.value.selectedBatchIds
+        if (id in cur) {
+            feedback.playDialTick(0.8f)
+            _uiState.update { it.copy(selectedBatchIds = cur - id) }
+        } else {
+            if (cur.size >= CollectionRepository.MAX_BATCH_SELECTION) {
+                showMessage("Máximo de 10 fotos por lote")
+                return
+            }
+            feedback.playDialTick(1f)
+            _uiState.update { it.copy(selectedBatchIds = cur + id) }
+        }
+    }
+
+    fun clearBatchSelection() {
+        feedback.playUiPop()
+        _uiState.update { it.copy(selectedBatchIds = emptyList()) }
+    }
+
+    fun openCollectionPhotoSingle(photo: CollectionPhoto) {
+        _uiState.update {
+            it.copy(
+                activeBatchPhotos = emptyList(),
+                activeBatchIndex = 0,
+                batchThumbnails = emptyMap()
+            )
+        }
+        openPhotoForEdit(photo.uri)
+    }
+
+    fun startBatchEdit() {
+        val st = _uiState.value
+        val byId = st.collectionPhotos.associateBy { it.id }
+        val selected = st.selectedBatchIds.mapNotNull { byId[it] }.take(CollectionRepository.MAX_BATCH_SELECTION)
+        if (selected.isEmpty()) return
+
+        viewModelScope.launch {
+            beginLoading("PREPARANDO LOTE 1/${selected.size}", 0f)
+            val first = selected.first()
+            val bmp = ImageIo.loadBitmapWithExif(getApplication(), first.uri, maxDimension = 2560)
+            if (bmp == null) {
+                endLoading()
+                showMessage("Erro ao abrir primeira foto")
+                return@launch
+            }
+            interactiveSourceBitmap = withContext(Dispatchers.Default) {
+                prepareInteractiveBitmap(bmp)
+            }
+            undoStack.clear()
+            redoStack.clear()
+            lastCommittedState = EditState.DEFAULT
+
+            val thumbs = mutableMapOf<String, Bitmap>()
+            selected.forEachIndexed { idx, p ->
+                st.collectionThumbs[p.id]?.let { thumbs[p.id] = it }
+                if (!thumbs.containsKey(p.id)) {
+                    collectionRepository.loadThumbBitmap(p, targetSize = 140)?.let { thumbs[p.id] = it }
+                }
+                updateLoading(
+                    label = "PREPARANDO LOTE ${idx + 1}/${selected.size}",
+                    progress = (idx + 1f) / selected.size.toFloat()
+                )
+            }
+
+            _uiState.update {
+                it.copy(
+                    destination = PixDestination.EDITOR,
+                    sourceBitmap = bmp,
+                    previewBitmap = bmp,
+                    editState = EditState.DEFAULT,
+                    filterThumbnails = emptyMap(),
+                    canUndo = false,
+                    canRedo = false,
+                    activeBatchPhotos = selected,
+                    activeBatchIndex = 0,
+                    batchThumbnails = thumbs,
+                    selectedBatchIds = emptyList()
+                )
+            }
+            endLoading()
+            feedback.playShutter()
+            requestRender(highRes = true)
+            ensureCategoryThumbnails(currentActiveFilterCategory)
+            refreshRecipeThumbnails(interactiveSourceBitmap ?: bmp)
+            showMessage("Modo lote: ${selected.size} fotos")
+        }
+    }
+
+    fun selectBatchPreview(index: Int) {
+        val batch = _uiState.value.activeBatchPhotos
+        if (index !in batch.indices || index == _uiState.value.activeBatchIndex) return
+        val target = batch[index]
+        viewModelScope.launch {
+            beginLoading("CARREGANDO FOTO ${index + 1}/${batch.size}", null)
+            val bmp = ImageIo.loadBitmapWithExif(getApplication(), target.uri, maxDimension = 2560)
+            if (bmp == null) {
+                endLoading()
+                showMessage("Não foi possível carregar")
+                return@launch
+            }
+            interactiveSourceBitmap = withContext(Dispatchers.Default) {
+                prepareInteractiveBitmap(bmp)
+            }
+            _uiState.update {
+                it.copy(
+                    sourceBitmap = bmp,
+                    previewBitmap = bmp,
+                    activeBatchIndex = index,
+                    filterThumbnails = emptyMap()
+                )
+            }
+            endLoading()
+            feedback.playDialTick(0.9f)
+            requestRender(highRes = true)
+            ensureCategoryThumbnails(currentActiveFilterCategory)
+            refreshRecipeThumbnails(interactiveSourceBitmap ?: bmp)
+        }
+    }
+
+    fun exportBatchEdits() {
+        val batch = _uiState.value.activeBatchPhotos
+        if (batch.isEmpty() || _uiState.value.isExporting) return
+        val appliedState = _uiState.value.editState
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExporting = true) }
+            feedback.playShutter()
+            var savedCount = 0
+            batch.forEachIndexed { idx, photo ->
+                updateLoading(
+                    label = "SALVANDO LOTE ${idx + 1}/${batch.size}",
+                    progress = idx.toFloat() / batch.size.toFloat()
+                )
+                val src = ImageIo.loadBitmapWithExif(getApplication(), photo.uri, maxDimension = 2800)
+                if (src != null) {
+                    val rendered = gpuEngine.render(src, appliedState, maxDimension = 2800)
+                    val uri = ImageIo.saveToGallery(getApplication(), rendered, prefix = "PIX_LOTE")
+                    if (uri != null) savedCount++
+                    if (rendered !== src) rendered.recycle()
+                    src.recycle()
+                }
+            }
+            endLoading()
+            _uiState.update { it.copy(isExporting = false) }
+            showMessage("$savedCount/${batch.size} fotos salvas em PIX")
+        }
+    }
+
+    fun exitBatchEdit() {
+        feedback.playUiPop()
+        _uiState.update {
+            it.copy(
+                activeBatchPhotos = emptyList(),
+                activeBatchIndex = 0,
+                batchThumbnails = emptyMap()
+            )
+        }
+    }
+
     // --- Photo Loading & Editor ---
 
     fun openPhotoForEdit(uri: Uri, recipeToApply: Recipe? = _uiState.value.pendingRecipeToApply) {
         viewModelScope.launch {
+            beginLoading("ABRINDO FOTO", null)
             _uiState.update {
                 it.copy(
                     isLoadingImage = true,
@@ -197,6 +508,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             }
             val bmp = ImageIo.loadBitmapWithExif(getApplication(), uri, maxDimension = 2560)
             if (bmp == null) {
+                endLoading()
                 _uiState.update { it.copy(isLoadingImage = false, destination = PixDestination.HOME) }
                 showMessage("Não foi possível abrir esta foto.")
                 return@launch
@@ -220,9 +532,11 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                     isLoadingImage = false
                 )
             }
+            endLoading()
             feedback.playShutter()
             requestRender(highRes = true)
-            generateFilterThumbnails(interactiveSourceBitmap ?: bmp)
+            ensureCategoryThumbnails(currentActiveFilterCategory)
+            refreshRecipeThumbnails(interactiveSourceBitmap ?: bmp)
             if (recipeToApply != null) {
                 showMessage("Receita \"${recipeToApply.name}\" aplicada")
             }
@@ -249,7 +563,6 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 canRedo = redoStack.isNotEmpty()
             )
         }
-        // Interactive drags render fast 720px frames immediately without cancelling previous GPU frame
         requestRender(highRes = commitHistory)
     }
 
@@ -262,7 +575,6 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty())
             }
         }
-        // Upgrade preview to crisp 1440px once finger releases slider
         requestRender(highRes = true)
     }
 
@@ -316,9 +628,11 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     fun applyAutoEnhance() {
         val source = _uiState.value.sourceBitmap ?: return
         viewModelScope.launch {
+            beginLoading("ANALISANDO LUZ", null)
             val deltas = withContext(Dispatchers.Default) {
                 AutoEnhanceAnalyzer.analyze(source)
             }
+            endLoading()
             feedback.playShutter()
             updateEditState({ cur ->
                 cur.copy(
@@ -337,33 +651,85 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun generateFilterThumbnails(source: Bitmap) {
+    fun ensureCategoryThumbnails(category: FilterCategory) {
+        currentActiveFilterCategory = category
+        val src = interactiveSourceBitmap ?: _uiState.value.sourceBitmap ?: return
+        val existing = _uiState.value.filterThumbnails
+        val priority = CameraFilters.byCategory(category).filter { it.id !in existing }
+        val rest = CameraFilters.ALL.filter { it.category != category && it.id !in existing }
+        if (priority.isEmpty() && rest.isEmpty()) return
+
         thumbJob?.cancel()
         thumbJob = viewModelScope.launch {
-            val map = LinkedHashMap<String, Bitmap>()
-            for (preset in CameraFilters.ALL) {
-                val thumb = gpuEngine.renderThumbnail(source, preset, size = 152)
+            val map = LinkedHashMap(_uiState.value.filterThumbnails)
+            for (preset in priority + rest) {
+                if (preset.id in map) continue
+                val thumb = gpuEngine.renderThumbnail(src, preset, size = 148)
                 map[preset.id] = thumb
-                if (map.size % 3 == 0 || map.size == CameraFilters.ALL.size) {
+                if (map.size % 2 == 0 || preset == priority.lastOrNull() || map.size == CameraFilters.ALL.size) {
                     _uiState.update { it.copy(filterThumbnails = map.toMap()) }
                 }
             }
         }
     }
 
-    // --- Recipes ---
+    fun refreshRecipeThumbnails(referenceSource: Bitmap? = null) {
+        val src = referenceSource
+            ?: interactiveSourceBitmap
+            ?: _uiState.value.sourceBitmap
+            ?: _uiState.value.defaultReferenceBitmap
+            ?: return
+        val recipes = _uiState.value.recipes
+        recipeThumbJob?.cancel()
+        recipeThumbJob = viewModelScope.launch {
+            val map = LinkedHashMap<String, Bitmap>()
+            for (recipe in recipes) {
+                val thumb = gpuEngine.renderStateThumbnail(
+                    source = src,
+                    state = recipe.editState.withoutGeometry(),
+                    size = 180
+                )
+                map[recipe.id] = thumb
+                if (map.size % 2 == 0 || map.size == recipes.size) {
+                    _uiState.update { it.copy(recipeThumbnails = map.toMap()) }
+                }
+            }
+        }
+    }
 
-    fun saveRecipe(name: String, tag: String) {
+    // --- Recipes & Folders ---
+
+    fun createRecipeFolder(rawName: String) {
+        val clean = rawName.trim()
+        if (clean.isEmpty()) return
+        val updated = recipeRepository.addFolder(clean)
+        feedback.playUiPop()
+        _uiState.update { it.copy(recipeFolders = updated) }
+        showMessage("Pasta \"$clean\" criada")
+    }
+
+    fun deleteRecipeFolder(name: String) {
+        val (folders, recipes) = recipeRepository.deleteFolder(name)
+        feedback.playUiPop()
+        _uiState.update { it.copy(recipeFolders = folders, recipes = recipes) }
+        showMessage("Pasta removida")
+    }
+
+    fun saveRecipe(name: String, tag: String, folder: String = Recipe.DEFAULT_FOLDER) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return
+        val targetFolder = folder.trim().ifEmpty { Recipe.DEFAULT_FOLDER }
         val recipe = Recipe(
             name = cleanName,
             tag = tag.trim().ifEmpty { "Autoral" },
+            folder = targetFolder,
             editState = _uiState.value.editState.withoutGeometry()
         )
         val updated = recipeRepository.saveUserRecipe(recipe)
+        val folders = recipeRepository.loadFolders()
         feedback.playPolaroidSnap()
-        _uiState.update { it.copy(recipes = updated) }
+        _uiState.update { it.copy(recipes = updated, recipeFolders = folders) }
+        refreshRecipeThumbnails()
         showMessage("Receita \"$cleanName\" salva!")
     }
 
@@ -376,48 +742,54 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteRecipe(id: String) {
         feedback.playUiPop()
         val updated = recipeRepository.deleteRecipe(id)
-        _uiState.update { it.copy(recipes = updated) }
+        _uiState.update { it.copy(recipes = updated, recipeThumbnails = it.recipeThumbnails - id) }
         showMessage("Receita removida")
     }
 
     fun importRecipeCode(code: String): Boolean {
         val parsed = recipeRepository.importFromCode(code) ?: return false
         val updated = recipeRepository.saveUserRecipe(parsed)
+        val folders = recipeRepository.loadFolders()
         feedback.playPolaroidSnap()
-        _uiState.update { it.copy(recipes = updated) }
+        _uiState.update { it.copy(recipes = updated, recipeFolders = folders) }
+        refreshRecipeThumbnails()
         showMessage("Receita \"${parsed.name}\" importada!")
         return true
     }
 
-    // --- Export & Handoff to Collage ---
+    // --- Export, Native Share & Handoff to Collage ---
 
     fun exportEditedPhoto(shareAfter: Boolean = false) {
         val source = _uiState.value.sourceBitmap ?: return
         if (_uiState.value.isExporting) return
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
+            beginLoading(if (shareAfter) "PREPARANDO COMPARTILHAMENTO" else "SALVANDO FOTO", null)
             feedback.playShutter()
             val fullRes = gpuEngine.render(
                 source = source,
                 state = _uiState.value.editState,
-                maxDimension = 3200
+                maxDimension = if (shareAfter) 2400 else 3200
             )
-            val uri = ImageIo.saveToGallery(getApplication(), fullRes, prefix = "PIX")
+            val uri = if (!shareAfter) ImageIo.saveToGallery(getApplication(), fullRes, prefix = "PIX") else null
+            endLoading()
             _uiState.update { it.copy(isExporting = false) }
-            if (uri != null) {
+            if (shareAfter) {
+                ImageIo.shareBitmap(getApplication(), fullRes)
+            } else if (uri != null) {
                 showMessage("Foto salva em Imagens/PIX")
-                if (shareAfter) {
-                    ImageIo.shareBitmap(getApplication(), fullRes)
-                }
             } else {
                 showMessage("Erro ao salvar na galeria")
             }
         }
     }
 
+    fun shareEditedPhoto() = exportEditedPhoto(shareAfter = true)
+
     fun sendEditedPhotoToCollage() {
         val source = _uiState.value.sourceBitmap ?: return
         viewModelScope.launch {
+            beginLoading("ENVIANDO PARA COLAGEM", null)
             feedback.playPolaroidSnap()
             val rendered = gpuEngine.render(
                 source = source,
@@ -425,6 +797,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 maxDimension = 1800
             )
             addBitmapsToCollage(listOf(rendered))
+            endLoading()
             _uiState.update { it.copy(destination = PixDestination.COLLAGE) }
             showMessage("Adicionada à colagem")
         }
@@ -439,13 +812,17 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(destination = PixDestination.COLLAGE) }
-            val loaded = uris.take(8).mapNotNull { uri ->
+            val capped = uris.take(8)
+            beginLoading("CARREGANDO COLAGEM", 0f)
+            val loaded = capped.mapIndexedNotNull { idx, uri ->
+                updateLoading("CARREGANDO ${idx + 1}/${capped.size}", idx.toFloat() / capped.size.toFloat())
                 ImageIo.loadBitmapWithExif(getApplication(), uri, maxDimension = 1600)
             }
             if (loaded.isNotEmpty()) {
                 feedback.playPolaroidSnap()
                 addBitmapsToCollage(loaded)
             }
+            endLoading()
         }
     }
 
@@ -491,8 +868,10 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             collageRenderer.applyLayoutPreset(combined, current.layoutMode)
         } else combined
 
-        val palette = withContext(Dispatchers.Default) {
-            ColorPaletteExtractor.extractPalette(arranged.map { it.bitmap })
+        val (palette, harmonious) = withContext(Dispatchers.Default) {
+            val allBmps = arranged.map { it.bitmap }
+            ColorPaletteExtractor.extractPalette(allBmps) to
+                ColorPaletteExtractor.extractHarmoniousPalette(allBmps)
         }
         _uiState.update {
             it.copy(
@@ -500,7 +879,8 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                     items = arranged,
                     selectedItemId = newItems.lastOrNull()?.id ?: current.selectedItemId
                 ),
-                extractedColors = palette
+                extractedColors = palette,
+                harmoniousColors = harmonious
             )
         }
     }
@@ -636,20 +1016,25 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         if (state.items.isEmpty() || _uiState.value.isExportingCollage) return
         viewModelScope.launch {
             _uiState.update { it.copy(isExportingCollage = true) }
+            beginLoading(if (shareAfter) "PREPARANDO COLAGEM" else "EXPORTANDO COLAGEM", null)
             feedback.playShutter()
             val bmp = withContext(Dispatchers.Default) {
                 collageRenderer.renderCollage(state, targetWidth = 2160, highlightSelectedId = null)
             }
-            val uri = ImageIo.saveToGallery(getApplication(), bmp, prefix = "PIX_Collage")
+            val uri = if (!shareAfter) ImageIo.saveToGallery(getApplication(), bmp, prefix = "PIX_Collage") else null
+            endLoading()
             _uiState.update { it.copy(isExportingCollage = false) }
-            if (uri != null) {
+            if (shareAfter) {
+                ImageIo.shareBitmap(getApplication(), bmp)
+            } else if (uri != null) {
                 showMessage("Colagem salva em Imagens/PIX")
-                if (shareAfter) ImageIo.shareBitmap(getApplication(), bmp)
             } else {
                 showMessage("Erro ao exportar colagem")
             }
         }
     }
+
+    fun shareCollage() = exportCollage(shareAfter = true)
 
     private fun updateSelectedCollageItem(transform: (CollageItem) -> CollageItem) {
         _uiState.update { st ->
@@ -680,7 +1065,32 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         requestRender(highRes = true)
-        generateFilterThumbnails(interactiveSourceBitmap ?: bitmap)
+        ensureCategoryThumbnails(currentActiveFilterCategory)
+        refreshRecipeThumbnails(interactiveSourceBitmap ?: bitmap)
+    }
+
+    internal fun loadCollectionForTesting(bitmaps: List<Bitmap>, preselectCount: Int = 2) {
+        val photos = bitmaps.mapIndexed { idx, bmp ->
+            CollectionPhoto(
+                id = "test_col_$idx",
+                uri = Uri.EMPTY,
+                displayName = "PIX_TEST_$idx",
+                width = bmp.width,
+                height = bmp.height,
+                dateAddedSec = System.currentTimeMillis() / 1000L - idx * 60L,
+                isStaged = idx % 2 == 0
+            )
+        }
+        val thumbs = photos.mapIndexed { idx, p -> p.id to bitmaps[idx] }.toMap()
+        _uiState.update {
+            it.copy(
+                collectionPhotos = photos,
+                collectionThumbs = thumbs,
+                collectionFormatFilter = PhotoFormatFilter.ALL,
+                selectedBatchIds = photos.take(preselectCount).map { p -> p.id },
+                destination = PixDestination.COLLECTION
+            )
+        }
     }
 
     internal fun loadCollageForTesting(bitmaps: List<Bitmap>) {
@@ -718,6 +1128,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         val palette = ColorPaletteExtractor.extractPalette(bitmaps)
+        val harmonious = ColorPaletteExtractor.extractHarmoniousPalette(bitmaps)
         _uiState.update {
             it.copy(
                 collageState = CollageState(
@@ -728,6 +1139,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                     selectedItemId = items.last().id
                 ),
                 extractedColors = palette,
+                harmoniousColors = harmonious,
                 destination = PixDestination.COLLAGE
             )
         }

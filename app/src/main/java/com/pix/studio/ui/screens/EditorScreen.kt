@@ -6,6 +6,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Camera
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +63,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -84,10 +91,12 @@ import com.pix.studio.model.BokehMode
 import com.pix.studio.model.CameraFilters
 import com.pix.studio.model.CropAspect
 import com.pix.studio.model.EditState
+import com.pix.studio.model.FilterCategory
 import com.pix.studio.model.HslBand
 import com.pix.studio.model.HslChannel
 import com.pix.studio.model.Recipe
 import com.pix.studio.ui.components.AnalogDialSlider
+import com.pix.studio.ui.components.FisheyeTrackball3D
 import com.pix.studio.ui.components.StudioTextTab
 import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
@@ -118,26 +127,45 @@ fun EditorScreen(
     onRedo: () -> Unit,
     onReset: () -> Unit,
     onExport: (Boolean) -> Unit,
+    onShare: () -> Unit,
     onSendToCollage: () -> Unit,
     onUpdateEdit: ((EditState) -> EditState, Boolean) -> Unit,
     onCommitEdit: () -> Unit,
     onAutoEnhance: () -> Unit,
-    onSaveRecipe: (String, String) -> Unit,
+    onSelectFilterCategory: (FilterCategory) -> Unit,
+    onSelectBatchIndex: (Int) -> Unit,
+    onExportBatch: () -> Unit,
+    onExitBatch: () -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onSaveRecipe: (String, String, String) -> Unit,
     onApplyRecipe: (Recipe) -> Unit,
     onDeleteRecipe: (String) -> Unit,
     onImportRecipeCode: (String) -> Boolean
 ) {
     val accent = LocalPixAccent.current
     var activeTab by remember { mutableStateOf(EditorTab.FILTERS) }
+    var selectedFilterCategory by remember { mutableStateOf(FilterCategory.CAMERAS) }
     var selectedAdjustCategory by remember { mutableStateOf(AdjustCategory.LIGHT) }
     var selectedAdjustTool by remember { mutableStateOf(AdjustTool.EXPOSURE) }
     var selectedHslBand by remember { mutableIntStateOf(1) }
     var selectedHslAxis by remember { mutableIntStateOf(0) }
     var opticsSubTab by remember { mutableStateOf(OpticsSubTab.BOKEH) }
+    var activeRecipeFolder by remember { mutableStateOf("TODAS") }
     var showOriginal by remember { mutableStateOf(false) }
     var showFilterIntensity by remember { mutableStateOf(false) }
     var showSaveRecipeDialog by remember { mutableStateOf(false) }
     var showImportRecipeDialog by remember { mutableStateOf(false) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+
+    val inBatchMode = uiState.activeBatchPhotos.isNotEmpty()
+
+    val photoFadeAlpha = remember { Animatable(0f) }
+    LaunchedEffect(uiState.sourceBitmap) {
+        if (uiState.sourceBitmap != null) {
+            photoFadeAlpha.snapTo(0f)
+            photoFadeAlpha.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -175,16 +203,23 @@ fun EditorScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 TopSquareButton(Icons.Rounded.GridView, "Enviar para Polaroid") { onSendToCollage() }
+                TopSquareButton(
+                    icon = Icons.Rounded.Share,
+                    desc = "Compartilhar",
+                    enabled = !uiState.isExporting && uiState.sourceBitmap != null
+                ) { onShare() }
 
                 Box(
                     modifier = Modifier
                         .height(34.dp)
                         .background(accent.fill, RectangleShape)
-                        .clickable(enabled = !uiState.isExporting) { onExport(false) }
-                        .padding(horizontal = 14.dp),
+                        .clickable(enabled = !uiState.isExporting) {
+                            if (inBatchMode) onExportBatch() else onExport(false)
+                        }
+                        .padding(horizontal = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (uiState.isExporting) {
@@ -195,15 +230,75 @@ fun EditorScreen(
                         )
                     } else {
                         Text(
-                            text = "SALVAR",
+                            text = if (inBatchMode) "LOTE (${uiState.activeBatchPhotos.size})" else "SALVAR",
                             color = accent.onFill,
                             fontFamily = MichromaFont,
-                            fontSize = 9.sp,
-                            letterSpacing = 1.sp
+                            fontSize = 8.sp,
+                            letterSpacing = 0.8.sp
                         )
                     }
                 }
             }
+        }
+
+        // --- Batch Editing Switcher Strip ---
+        if (inBatchMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .background(PixColors.Card)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "LOTE ${uiState.activeBatchIndex + 1}/${uiState.activeBatchPhotos.size}",
+                    color = accent.foreground,
+                    fontFamily = MichromaFont,
+                    fontSize = 7.sp,
+                    letterSpacing = 0.6.sp
+                )
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    itemsIndexed(uiState.activeBatchPhotos, key = { _, p -> p.id }) { idx, photo ->
+                        val active = idx == uiState.activeBatchIndex
+                        val thumb = uiState.batchThumbnails[photo.id]
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .background(PixColors.Void, RectangleShape)
+                                .border(
+                                    width = if (active) 1.5.dp else 0.5.dp,
+                                    color = if (active) accent.foreground else PixColors.Hairline,
+                                    shape = RectangleShape
+                                )
+                                .clickable { onSelectBatchIndex(idx) }
+                        ) {
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb.asImageBitmap(),
+                                    contentDescription = photo.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Sair do lote",
+                    tint = PixColors.TextSecondary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { onExitBatch() }
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = PixColors.HairlineSubtle)
         }
 
         // --- Sharp VSCO Photo Canvas ---
@@ -219,10 +314,16 @@ fun EditorScreen(
                 CircularProgressIndicator(color = accent.foreground, strokeWidth = 1.5.dp)
             } else if (activeBmp != null) {
                 val bmpAspect = (activeBmp.width.toFloat() / activeBmp.height.coerceAtLeast(1)).coerceIn(0.35f, 3.0f)
+                val inFisheyeOverlay = activeTab == EditorTab.OPTICS && opticsSubTab == OpticsSubTab.FISHEYE
+                val inBokehOverlay = activeTab == EditorTab.OPTICS &&
+                    opticsSubTab == OpticsSubTab.BOKEH &&
+                    uiState.editState.bokehMode != BokehMode.OFF
+
                 Box(
                     modifier = Modifier
                         .aspectRatio(bmpAspect, matchHeightConstraintsFirst = true)
-                        .pointerInput(uiState.editState.bokehMode) {
+                        .graphicsLayer { alpha = photoFadeAlpha.value }
+                        .pointerInput(uiState.editState.bokehMode, activeTab, opticsSubTab) {
                             detectTapGestures(
                                 onPress = {
                                     tryAwaitRelease()
@@ -233,14 +334,23 @@ fun EditorScreen(
                                     showOriginal = true
                                 },
                                 onTap = { offset ->
-                                    if (uiState.editState.bokehMode == BokehMode.RADIAL ||
-                                        uiState.editState.bokehMode == BokehMode.TILT_SHIFT
-                                    ) {
-                                        val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                    val nx = (offset.x / size.width.toFloat()).coerceIn(0.12f, 0.88f)
+                                    val ny = (offset.y / size.height.toFloat()).coerceIn(0.12f, 0.88f)
+                                    if (inFisheyeOverlay) {
                                         feedback.playPolaroidSnap()
                                         onUpdateEdit(
-                                            { it.copy(bokehFocusX = nx, bokehFocusY = ny) },
+                                            { it.copy(fisheyeCenterX = nx, fisheyeCenterY = ny) },
+                                            true
+                                        )
+                                    } else if (inBokehOverlay) {
+                                        feedback.playPolaroidSnap()
+                                        onUpdateEdit(
+                                            {
+                                                it.copy(
+                                                    bokehFocusX = (offset.x / size.width.toFloat()).coerceIn(0f, 1f),
+                                                    bokehFocusY = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                                )
+                                            },
                                             true
                                         )
                                     }
@@ -255,11 +365,7 @@ fun EditorScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (activeTab == EditorTab.OPTICS &&
-                        opticsSubTab == OpticsSubTab.BOKEH &&
-                        uiState.editState.bokehMode != BokehMode.OFF &&
-                        !showOriginal
-                    ) {
+                    if (inBokehOverlay && !showOriginal) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val fx = uiState.editState.bokehFocusX * size.width
                             val fy = uiState.editState.bokehFocusY * size.height
@@ -274,6 +380,61 @@ fun EditorScreen(
                                 color = accent.foreground,
                                 topLeft = Offset(fx - 3.dp.toPx(), fy - 3.dp.toPx()),
                                 size = androidx.compose.ui.geometry.Size(6.dp.toPx(), 6.dp.toPx())
+                            )
+                        }
+                    }
+
+                    // Fisheye visible center-of-photo crosshair + movable focal point indicator
+                    if (inFisheyeOverlay && !showOriginal) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val photoCx = size.width * 0.5f
+                            val photoCy = size.height * 0.5f
+                            val fx = uiState.editState.fisheyeCenterX * size.width
+                            val fy = uiState.editState.fisheyeCenterY * size.height
+                            val crossLen = 10.dp.toPx()
+
+                            // Visible true center of photo crosshair
+                            val centerColor = Color.White.copy(alpha = 0.52f)
+                            drawLine(
+                                centerColor,
+                                Offset(photoCx - crossLen, photoCy),
+                                Offset(photoCx + crossLen, photoCy),
+                                strokeWidth = 1.2.dp.toPx()
+                            )
+                            drawLine(
+                                centerColor,
+                                Offset(photoCx, photoCy - crossLen),
+                                Offset(photoCx, photoCy + crossLen),
+                                strokeWidth = 1.2.dp.toPx()
+                            )
+
+                            val offCenter = abs(uiState.editState.fisheyeCenterX - 0.5f) > 0.015f ||
+                                abs(uiState.editState.fisheyeCenterY - 0.5f) > 0.015f
+                            if (offCenter) {
+                                drawLine(
+                                    color = accent.foreground.copy(alpha = 0.72f),
+                                    start = Offset(photoCx, photoCy),
+                                    end = Offset(fx, fy),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
+
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 0.55f),
+                                radius = 14.dp.toPx(),
+                                center = Offset(fx, fy),
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                            drawCircle(
+                                color = accent.foreground,
+                                radius = 14.dp.toPx(),
+                                center = Offset(fx, fy),
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                            drawCircle(
+                                color = Color.White,
+                                radius = 3.dp.toPx(),
+                                center = Offset(fx, fy)
                             )
                         }
                     }
@@ -317,8 +478,8 @@ fun EditorScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(194.dp)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .height(238.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 AnimatedContent(
                     targetState = activeTab,
@@ -328,9 +489,15 @@ fun EditorScreen(
                     when (tab) {
                         EditorTab.FILTERS -> FiltersPanel(
                             editState = uiState.editState,
+                            selectedCategory = selectedFilterCategory,
                             thumbnails = uiState.filterThumbnails,
                             showIntensity = showFilterIntensity,
                             feedback = feedback,
+                            onSelectCategory = { cat ->
+                                selectedFilterCategory = cat
+                                onSelectFilterCategory(cat)
+                                feedback.playUiPop()
+                            },
                             onSelectFilter = { id, defStrength ->
                                 if (uiState.editState.filterId == id && id != "none") {
                                     showFilterIntensity = !showFilterIntensity
@@ -410,11 +577,19 @@ fun EditorScreen(
 
                         EditorTab.RECIPES -> RecipesPanel(
                             recipes = uiState.recipes,
+                            folders = uiState.recipeFolders,
+                            activeFolder = activeRecipeFolder,
+                            thumbnails = uiState.recipeThumbnails,
                             feedback = feedback,
+                            onSelectFolder = {
+                                activeRecipeFolder = it
+                                feedback.playUiPop()
+                            },
                             onApply = onApplyRecipe,
                             onDelete = onDeleteRecipe,
                             onOpenSaveDialog = { showSaveRecipeDialog = true },
-                            onOpenImportDialog = { showImportRecipeDialog = true }
+                            onOpenImportDialog = { showImportRecipeDialog = true },
+                            onOpenCreateFolderDialog = { showCreateFolderDialog = true }
                         )
                     }
                 }
@@ -469,9 +644,12 @@ fun EditorScreen(
 
     if (showSaveRecipeDialog) {
         SaveRecipeDialog(
+            folders = uiState.recipeFolders,
+            initialFolder = if (activeRecipeFolder != "TODAS") activeRecipeFolder else Recipe.DEFAULT_FOLDER,
             onDismiss = { showSaveRecipeDialog = false },
-            onSave = { name, tag ->
-                onSaveRecipe(name, tag)
+            onCreateFolder = onCreateFolder,
+            onSave = { name, tag, folder ->
+                onSaveRecipe(name, tag, folder)
                 showSaveRecipeDialog = false
             }
         )
@@ -483,6 +661,16 @@ fun EditorScreen(
                 val ok = onImportRecipeCode(code)
                 if (ok) showImportRecipeDialog = false
                 ok
+            }
+        )
+    }
+    if (showCreateFolderDialog) {
+        CreateFolderDialog(
+            onDismiss = { showCreateFolderDialog = false },
+            onCreate = { folderName ->
+                onCreateFolder(folderName)
+                activeRecipeFolder = folderName.trim()
+                showCreateFolderDialog = false
             }
         )
     }
@@ -520,32 +708,52 @@ private fun TopSquareButton(
 @Composable
 private fun FiltersPanel(
     editState: EditState,
+    selectedCategory: FilterCategory,
     thumbnails: Map<String, Bitmap>,
     showIntensity: Boolean,
     feedback: AsmrFeedbackEngine,
+    onSelectCategory: (FilterCategory) -> Unit,
     onSelectFilter: (String, Float) -> Unit,
     onStrengthChange: (Float) -> Unit,
     onCommit: () -> Unit
 ) {
     val accent = LocalPixAccent.current
     val activePreset = CameraFilters.findById(editState.filterId)
+    val categoryPresets = remember(selectedCategory) { CameraFilters.byCategory(selectedCategory) }
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // 6-category strip: CÂMERAS · RETRATO · CINEMA · VINTAGE · SÉPIA · P&B
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(FilterCategory.entries) { cat ->
+                val hasSelected = CameraFilters.byCategory(cat).any { it.id == editState.filterId && it.id != "none" }
+                StudioTextTab(
+                    label = cat.label,
+                    active = cat == selectedCategory,
+                    hasIndicator = hasSelected,
+                    onClick = { onSelectCategory(cat) }
+                )
+            }
+        }
+
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(CameraFilters.ALL, key = { it.id }) { preset ->
+            items(categoryPresets, key = { it.id }) { preset ->
                 val selected = editState.filterId == preset.id
                 val thumb = thumbnails[preset.id]
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(72.dp)
+                        .width(68.dp)
                         .clickable { onSelectFilter(preset.id, preset.defaultStrength) }
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(68.dp)
                             .background(PixColors.Card, RectangleShape)
                             .border(
                                 width = if (selected) 1.5.dp else 0.75.dp,
@@ -577,12 +785,12 @@ private fun FiltersPanel(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
                     Text(
                         text = preset.name,
                         color = if (selected) Color.White else PixColors.TextTertiary,
                         fontFamily = MichromaFont,
-                        fontSize = 7.sp,
+                        fontSize = 6.5.sp,
                         maxLines = 1
                     )
                 }
@@ -604,18 +812,18 @@ private fun FiltersPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (activePreset.id == "none") {
-                        "TOQUE EM UM FILTRO · TOQUE NOVAMENTE PARA INTENSIDADE"
+                        "ESCOLHA UMA CATEGORIA · TOQUE NO FILTRO PARA INTENSIDADE"
                     } else {
                         "${activePreset.name.uppercase()} · ${activePreset.subtitle.uppercase()}"
                     },
                     color = PixColors.TextTertiary,
                     fontFamily = MichromaFont,
-                    fontSize = 7.sp,
+                    fontSize = 6.5.sp,
                     maxLines = 1
                 )
             }
@@ -623,12 +831,6 @@ private fun FiltersPanel(
     }
 }
 
-/**
- * Clean 2-level text-only Adjustments hierarchy:
- *  - Level 1: LUZ · COR · DETALHE · TONS  (plus right-aligned AUTO action)
- *  - Level 2: Clean text-only tool names inside selected category (no cluttering boxes!)
- *  - Level 3: Tactile real-time AnalogDialSlider
- */
 @Composable
 private fun AdjustPanel(
     editState: EditState,
@@ -646,7 +848,6 @@ private fun AdjustPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Level 1: Categories + Auto text action
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -678,7 +879,6 @@ private fun AdjustPanel(
 
         HorizontalDivider(thickness = 0.5.dp, color = PixColors.HairlineSubtle)
 
-        // Level 2: Text-only tool strip for active category
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -696,7 +896,6 @@ private fun AdjustPanel(
             }
         }
 
-        // Level 3: Real-time analog ruler dial
         AnalogDialSlider(
             label = selectedTool.label,
             value = selectedTool.get(editState),
@@ -896,6 +1095,20 @@ private fun OpticsPanel(
                         }
                     )
                 }
+
+                FisheyeTrackball3D(
+                    centerX = editState.fisheyeCenterX,
+                    centerY = editState.fisheyeCenterY,
+                    feedback = feedback,
+                    onCenterChanged = { nx, ny ->
+                        onUpdateEdit({ it.copy(fisheyeCenterX = nx, fisheyeCenterY = ny) }, false)
+                    },
+                    onCenterReset = {
+                        onUpdateEdit({ it.copy(fisheyeCenterX = 0.5f, fisheyeCenterY = 0.5f) }, true)
+                    },
+                    onCommit = onCommit
+                )
+
                 AnalogDialSlider(
                     label = "Distorção",
                     value = editState.fisheyeStrength,
@@ -955,18 +1168,65 @@ private fun OpticsPanel(
 @Composable
 private fun RecipesPanel(
     recipes: List<Recipe>,
+    folders: List<String>,
+    activeFolder: String,
+    thumbnails: Map<String, Bitmap>,
     feedback: AsmrFeedbackEngine,
+    onSelectFolder: (String) -> Unit,
     onApply: (Recipe) -> Unit,
     onDelete: (String) -> Unit,
     onOpenSaveDialog: () -> Unit,
-    onOpenImportDialog: () -> Unit
+    onOpenImportDialog: () -> Unit,
+    onOpenCreateFolderDialog: () -> Unit
 ) {
     val accent = LocalPixAccent.current
     val context = LocalContext.current
+    val visibleRecipes = remember(recipes, activeFolder) {
+        if (activeFolder == "TODAS") recipes
+        else recipes.filter { it.folder.equals(activeFolder, ignoreCase = true) }
+    }
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // Folder filter tabs + create folder action
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            item {
+                StudioTextTab(
+                    label = "Todas",
+                    active = activeFolder == "TODAS",
+                    onClick = { onSelectFolder("TODAS") }
+                )
+            }
+            items(folders, key = { it }) { folder ->
+                StudioTextTab(
+                    label = folder,
+                    active = activeFolder.equals(folder, ignoreCase = true),
+                    onClick = { onSelectFolder(folder) }
+                )
+            }
+            item {
+                Text(
+                    text = "+ PASTA",
+                    color = accent.foreground,
+                    fontFamily = MichromaFont,
+                    fontSize = 7.sp,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier
+                        .clickable {
+                            feedback.playUiPop()
+                            onOpenCreateFolderDialog()
+                        }
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        // Save / Import compact buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -979,15 +1239,15 @@ private fun RecipesPanel(
                         feedback.playUiPop()
                         onOpenSaveDialog()
                     }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = accent.onFill, modifier = Modifier.size(14.dp))
-                    Text("SALVAR", color = accent.onFill, fontFamily = MichromaFont, fontSize = 8.sp)
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = accent.onFill, modifier = Modifier.size(13.dp))
+                    Text("SALVAR RECEITA", color = accent.onFill, fontFamily = MichromaFont, fontSize = 7.sp)
                 }
             }
 
@@ -999,76 +1259,117 @@ private fun RecipesPanel(
                         feedback.playUiPop()
                         onOpenImportDialog()
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 8.sp)
+                Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 7.sp)
             }
         }
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recipes, key = { it.id }) { recipe ->
-                val filterName = CameraFilters.findById(recipe.editState.filterId).name
-                Column(
-                    modifier = Modifier
-                        .width(156.dp)
-                        .background(PixColors.Void, RectangleShape)
-                        .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
-                        .clickable { onApply(recipe) }
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+        // Recipe cards with live rendered thumbnail preview
+        if (visibleRecipes.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(114.dp)
+                    .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "NENHUMA RECEITA NESTA PASTA",
+                    color = PixColors.TextTertiary,
+                    fontFamily = MichromaFont,
+                    fontSize = 7.sp
+                )
+            }
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(visibleRecipes, key = { it.id }) { recipe ->
+                    val filterName = CameraFilters.findById(recipe.editState.filterId).name
+                    val thumb = thumbnails[recipe.id]
+                    Column(
+                        modifier = Modifier
+                            .width(118.dp)
+                            .background(PixColors.Void, RectangleShape)
+                            .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
+                            .clickable { onApply(recipe) }
                     ) {
-                        Text(
-                            text = recipe.tag.uppercase(),
-                            color = accent.foreground,
-                            fontFamily = MichromaFont,
-                            fontSize = 7.sp
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copiar código",
-                                tint = PixColors.TextTertiary,
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(74.dp)
+                                .background(PixColors.Card, RectangleShape)
+                        ) {
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb.asImageBitmap(),
+                                    contentDescription = recipe.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Row(
                                 modifier = Modifier
-                                    .size(13.dp)
-                                    .clickable {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("PIX Recipe", recipe.encodeToShareCode()))
-                                        feedback.playPolaroidSnap()
-                                    }
-                            )
-                            if (!recipe.isBuiltIn) {
+                                    .align(Alignment.TopEnd)
+                                    .background(PixColors.Void.copy(alpha = 0.78f), RectangleShape)
+                                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Remover",
-                                    tint = PixColors.Danger,
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copiar código",
+                                    tint = PixColors.TextSecondary,
                                     modifier = Modifier
-                                        .size(13.dp)
-                                        .clickable { onDelete(recipe.id) }
+                                        .size(11.dp)
+                                        .clickable {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("PIX Recipe", recipe.encodeToShareCode()))
+                                            feedback.playPolaroidSnap()
+                                        }
+                                )
+                                if (!recipe.isBuiltIn) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remover",
+                                        tint = PixColors.Danger,
+                                        modifier = Modifier
+                                            .size(11.dp)
+                                            .clickable { onDelete(recipe.id) }
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .background(PixColors.Void.copy(alpha = 0.78f), RectangleShape)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = recipe.folder.uppercase(),
+                                    color = accent.foreground,
+                                    fontFamily = MichromaFont,
+                                    fontSize = 5.5.sp,
+                                    maxLines = 1
                                 )
                             }
                         }
+                        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp)) {
+                            Text(
+                                text = recipe.name,
+                                color = PixColors.TextPrimary,
+                                fontFamily = MichromaFont,
+                                fontSize = 7.5.sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = filterName,
+                                color = PixColors.TextTertiary,
+                                fontFamily = MichromaFont,
+                                fontSize = 6.5.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = recipe.name,
-                        color = PixColors.TextPrimary,
-                        fontFamily = MichromaFont,
-                        fontSize = 9.sp,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = filterName,
-                        color = PixColors.TextTertiary,
-                        fontFamily = MichromaFont,
-                        fontSize = 8.sp,
-                        maxLines = 1
-                    )
                 }
             }
         }
@@ -1076,30 +1377,77 @@ private fun RecipesPanel(
 }
 
 @Composable
-private fun SaveRecipeDialog(
+private fun CreateFolderDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
+    onCreate: (String) -> Unit
 ) {
     val accent = LocalPixAccent.current
     var name by remember { mutableStateOf("") }
-    var tag by remember { mutableStateOf("Autoral") }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RectangleShape,
         containerColor = PixColors.CardElevated,
-        title = { Text("NOVA RECEITA", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 12.sp) },
+        title = { Text("NOVA PASTA", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 11.sp) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Nome da pasta", fontFamily = MichromaFont, fontSize = 8.sp) },
+                singleLine = true,
+                shape = RectangleShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent.foreground,
+                    focusedLabelColor = accent.foreground,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { if (name.isNotBlank()) onCreate(name) }) {
+                Text("CRIAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 9.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 9.sp)
+            }
+        }
+    )
+}
+
+@Composable
+private fun SaveRecipeDialog(
+    folders: List<String>,
+    initialFolder: String,
+    onDismiss: () -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    val accent = LocalPixAccent.current
+    var name by remember { mutableStateOf("") }
+    var tag by remember { mutableStateOf("Autoral") }
+    var selectedFolder by remember { mutableStateOf(initialFolder) }
+    var showNewFolderField by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RectangleShape,
+        containerColor = PixColors.CardElevated,
+        title = { Text("NOVA RECEITA", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 11.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Salva filtro, ajustes, HSL, bokeh e fisheye.",
                     color = PixColors.TextSecondary,
                     fontFamily = MichromaFont,
-                    fontSize = 9.sp
+                    fontSize = 8.sp
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nome", fontFamily = MichromaFont, fontSize = 9.sp) },
+                    label = { Text("Nome", fontFamily = MichromaFont, fontSize = 8.sp) },
                     singleLine = true,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1112,7 +1460,7 @@ private fun SaveRecipeDialog(
                 OutlinedTextField(
                     value = tag,
                     onValueChange = { tag = it },
-                    label = { Text("Estilo", fontFamily = MichromaFont, fontSize = 9.sp) },
+                    label = { Text("Estilo", fontFamily = MichromaFont, fontSize = 8.sp) },
                     singleLine = true,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1122,16 +1470,85 @@ private fun SaveRecipeDialog(
                         unfocusedTextColor = Color.White
                     )
                 )
+                Text(
+                    "PASTA",
+                    color = PixColors.TextSecondary,
+                    fontFamily = MichromaFont,
+                    fontSize = 7.sp,
+                    letterSpacing = 0.8.sp
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(folders, key = { it }) { folder ->
+                        val active = selectedFolder.equals(folder, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .background(if (active) accent.fill else PixColors.Void, RectangleShape)
+                                .border(
+                                    0.75.dp,
+                                    if (active) accent.foreground else PixColors.Hairline,
+                                    RectangleShape
+                                )
+                                .clickable { selectedFolder = folder }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = folder.uppercase(),
+                                color = if (active) accent.onFill else PixColors.TextSecondary,
+                                fontFamily = MichromaFont,
+                                fontSize = 7.sp
+                            )
+                        }
+                    }
+                    item {
+                        Text(
+                            text = "+ NOVA",
+                            color = accent.foreground,
+                            fontFamily = MichromaFont,
+                            fontSize = 7.sp,
+                            modifier = Modifier
+                                .clickable { showNewFolderField = !showNewFolderField }
+                                .padding(horizontal = 4.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                if (showNewFolderField) {
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = { newFolderName = it },
+                        label = { Text("Nova pasta", fontFamily = MichromaFont, fontSize = 8.sp) },
+                        singleLine = true,
+                        shape = RectangleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accent.foreground,
+                            focusedLabelColor = accent.foreground,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        )
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onSave(name, tag) }) {
-                Text("SALVAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 10.sp)
+            TextButton(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        val finalFolder = if (showNewFolderField && newFolderName.isNotBlank()) {
+                            onCreateFolder(newFolderName.trim())
+                            newFolderName.trim()
+                        } else selectedFolder
+                        onSave(name, tag, finalFolder)
+                    }
+                }
+            ) {
+                Text("SALVAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 9.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 10.sp)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 9.sp)
             }
         }
     )
@@ -1149,7 +1566,7 @@ private fun ImportRecipeDialog(
         onDismissRequest = onDismiss,
         shape = RectangleShape,
         containerColor = PixColors.CardElevated,
-        title = { Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 12.sp) },
+        title = { Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 11.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1158,7 +1575,7 @@ private fun ImportRecipeDialog(
                         code = it
                         error = false
                     },
-                    label = { Text("Código PIX1:...", fontFamily = MichromaFont, fontSize = 9.sp) },
+                    label = { Text("Código PIX1:...", fontFamily = MichromaFont, fontSize = 8.sp) },
                     isError = error,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1169,18 +1586,18 @@ private fun ImportRecipeDialog(
                     )
                 )
                 if (error) {
-                    Text("Código inválido.", color = PixColors.Danger, fontFamily = MichromaFont, fontSize = 9.sp)
+                    Text("Código inválido.", color = PixColors.Danger, fontFamily = MichromaFont, fontSize = 8.sp)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = { if (!onImport(code)) error = true }) {
-                Text("IMPORTAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 10.sp)
+                Text("IMPORTAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 9.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 10.sp)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 9.sp)
             }
         }
     )

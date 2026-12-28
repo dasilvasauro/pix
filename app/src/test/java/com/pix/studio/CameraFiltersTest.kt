@@ -1,6 +1,7 @@
 package com.pix.studio
 
 import com.pix.studio.model.CameraFilters
+import com.pix.studio.model.FilterCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -12,9 +13,36 @@ class CameraFiltersTest {
 
     @Test
     fun allFiltersHaveUniqueIdsAndValidColorScienceParameters() {
-        assertTrue("Expected at least 12 presets", CameraFilters.ALL.size >= 12)
+        assertTrue("Expected at least 28 presets (got ${CameraFilters.ALL.size})", CameraFilters.ALL.size >= 28)
         val ids = CameraFilters.ALL.map { it.id }
         assertEquals("Filter IDs must be unique", ids.size, ids.toSet().size)
+
+        assertEquals("Expected 6 filter categories", 6, FilterCategory.entries.size)
+        for (cat in FilterCategory.entries) {
+            val list = CameraFilters.byCategory(cat)
+            assertTrue("Category ${cat.name} must not be empty", list.isNotEmpty())
+        }
+
+        // Sepia presets must produce warm R > G > B matrix luminance response
+        val sepiaPresets = CameraFilters.byCategory(FilterCategory.SEPIA)
+        assertTrue("Expected at least 4 sepia presets", sepiaPresets.size >= 4)
+        for (sepia in sepiaPresets) {
+            assertFalse("${sepia.id}: sepia must not set monochrome=true", sepia.monochrome)
+            val m = sepia.colorMatrix3x3
+            val rSum = m[0] + m[1] + m[2]
+            val gSum = m[3] + m[4] + m[5]
+            val bSum = m[6] + m[7] + m[8]
+            assertTrue("${sepia.id}: expected warm sepia R > G > B ($rSum, $gSum, $bSum)", rSum > gSum && gSum > bSum)
+        }
+
+        // B&W presets must all be monochrome
+        val bwPresets = CameraFilters.byCategory(FilterCategory.PB)
+        assertTrue("Expected at least 4 B&W presets", bwPresets.size >= 4)
+        for (bw in bwPresets) {
+            assertTrue("${bw.id}: B&W preset must be monochrome", bw.monochrome)
+            val sum = bw.monoWeights.sum()
+            assertTrue("${bw.id}: mono weights should sum to 1.0 (was $sum)", abs(sum - 1f) < 0.001f)
+        }
 
         for (preset in CameraFilters.ALL) {
             assertEquals("${preset.id}: matrix must have 9 values", 9, preset.colorMatrix3x3.size)

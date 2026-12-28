@@ -21,12 +21,22 @@ class PixUiInstrumentedTest {
     fun homeScrollsAndSettingsAccentOptionsWork() {
         composeRule.onNodeWithText("PIX").assertIsDisplayed()
         composeRule.onNodeWithText("EDITAR FOTO").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("COLEÇÃO").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("POLAROIDS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("iPhone Natural").performScrollTo().assertIsDisplayed()
 
         // Removed labels stay absent
         composeRule.onNodeWithText("STUDIO").assertDoesNotExist()
         composeRule.onNodeWithText("ASMR").assertDoesNotExist()
+
+        // Navigate to Collection screen & verify format filter tabs
+        composeRule.onNodeWithText("COLEÇÃO").performScrollTo().performClick()
+        composeRule.onNodeWithText("TODOS").assertIsDisplayed()
+        composeRule.onNodeWithText("RETRATO").assertIsDisplayed()
+        composeRule.onNodeWithText("QUADRADO").assertIsDisplayed()
+        composeRule.onNodeWithText("PAISAGEM").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Voltar").performClick()
+        composeRule.onNodeWithText("PIX").assertIsDisplayed()
 
         // Settings screen: accent options + sound toggle
         composeRule.onNodeWithContentDescription("Configurações").performScrollTo().assertIsDisplayed().performClick()

@@ -1,6 +1,7 @@
 package com.pix.studio
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -142,6 +143,45 @@ class CollageAndPersistenceInstrumentedTest {
 
         val afterDelete = repo.deleteRecipe("inst_test_recipe")
         assertTrue(afterDelete.none { it.id == "inst_test_recipe" })
+    }
+
+    @Test
+    fun recipeFoldersPersistAndDeleteFallsBackToGeral() {
+        val repo = RecipeRepository(context)
+        val folderName = "ViagemCI"
+        val foldersAfterAdd = repo.addFolder(folderName)
+        assertTrue("New folder should persist", foldersAfterAdd.contains(folderName))
+
+        val r = Recipe(
+            id = "inst_folder_recipe",
+            name = "Lisboa Sol",
+            folder = folderName,
+            editState = EditState(filterId = "gold_200")
+        )
+        repo.saveUserRecipe(r)
+        val loaded = repo.loadAll().firstOrNull { it.id == "inst_folder_recipe" }
+        assertNotNull(loaded)
+        assertEquals(folderName, loaded!!.folder)
+
+        val (foldersAfterDel, recipesAfterDel) = repo.deleteFolder(folderName)
+        assertTrue("Deleted folder should be removed", foldersAfterDel.none { it == folderName })
+        val fallbackRecipe = recipesAfterDel.firstOrNull { it.id == "inst_folder_recipe" }
+        assertNotNull(fallbackRecipe)
+        assertEquals(Recipe.DEFAULT_FOLDER, fallbackRecipe!!.folder)
+        repo.deleteRecipe("inst_folder_recipe")
+    }
+
+    @Test
+    fun harmoniousPaletteAndReferenceCafeAssetWork() {
+        val cafe = context.assets.open("reference/recipe_reference_cafe.jpg").use { stream ->
+            BitmapFactory.decodeStream(stream)
+        }
+        assertNotNull("Bundled recipe_reference_cafe.jpg must decode cleanly", cafe)
+        assertTrue("Reference cafe must have usable dimensions", cafe.width >= 300 && cafe.height >= 300)
+
+        val palette = ColorPaletteExtractor.extractHarmoniousPalette(listOf(cafe), maxColors = 6)
+        assertTrue("Expected at least 3 harmonious colors (got ${palette.size})", palette.size >= 3)
+        cafe.recycle()
     }
 
     @Test

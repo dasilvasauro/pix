@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -112,6 +113,7 @@ fun CollageScreen(
     isExporting: Boolean,
     renderer: CollageRenderer,
     feedback: AsmrFeedbackEngine,
+    harmoniousColors: List<Int> = emptyList(),
     onBack: () -> Unit,
     onAddPhotos: () -> Unit,
     onSelectItem: (String?) -> Unit,
@@ -128,7 +130,8 @@ fun CollageScreen(
     onSetBackgroundColor: (Int) -> Unit,
     onSetAspect: (CollageAspect) -> Unit,
     onSetLayout: (CollageLayoutMode) -> Unit,
-    onExport: (Boolean) -> Unit
+    onExport: (Boolean) -> Unit,
+    onShare: () -> Unit = { onExport(true) }
 ) {
     val accent = LocalPixAccent.current
     var activeTab by remember { mutableStateOf(CollageTab.FRAMES) }
@@ -200,6 +203,26 @@ fun CollageScreen(
                         color = PixColors.TextPrimary,
                         fontFamily = MichromaFont,
                         fontSize = 8.sp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(PixColors.Void, RectangleShape)
+                        .border(
+                            width = 0.75.dp,
+                            color = if (collageState.items.isNotEmpty() && !isExporting) PixColors.Hairline else PixColors.HairlineSubtle,
+                            shape = RectangleShape
+                        )
+                        .clickable(enabled = collageState.items.isNotEmpty() && !isExporting) { onShare() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Compartilhar colagem",
+                        tint = if (collageState.items.isNotEmpty() && !isExporting) PixColors.TextPrimary else PixColors.TextTertiary.copy(alpha = 0.45f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
@@ -427,7 +450,7 @@ fun CollageScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .height(264.dp)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 AnimatedContent(
@@ -622,6 +645,7 @@ fun CollageScreen(
                                             selectedColorArgb = selectedItem.borderColorArgb,
                                             studioSwatches = StudioPalette.FRAME_SWATCHES,
                                             extractedColors = extractedColors,
+                                            harmoniousColors = harmoniousColors,
                                             feedback = feedback,
                                             onColorSelected = onSetBorderColor
                                         )
@@ -647,6 +671,7 @@ fun CollageScreen(
                                         selectedColorArgb = collageState.backgroundColorArgb,
                                         studioSwatches = StudioPalette.CANVAS_BACKGROUNDS,
                                         extractedColors = extractedColors,
+                                        harmoniousColors = harmoniousColors,
                                         feedback = feedback,
                                         onColorSelected = onSetBackgroundColor
                                     )

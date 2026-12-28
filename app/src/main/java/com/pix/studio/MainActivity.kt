@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,7 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pix.studio.ui.components.PixTopLoadingBar
 import com.pix.studio.ui.screens.CollageScreen
+import com.pix.studio.ui.screens.CollectionScreen
 import com.pix.studio.ui.screens.EditorScreen
 import com.pix.studio.ui.screens.SettingsScreen
 import com.pix.studio.ui.screens.StudioHomeScreen
@@ -71,6 +75,12 @@ class MainActivity : ComponentActivity() {
                     if (uris.isNotEmpty()) viewModel.openCollageWithUris(uris)
                 }
 
+                val collectionPhotoPicker = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+                ) { uris ->
+                    if (uris.isNotEmpty()) viewModel.stagePhotosToCollection(uris)
+                }
+
                 val launchSinglePhoto: () -> Unit = {
                     singlePhotoPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -78,6 +88,11 @@ class MainActivity : ComponentActivity() {
                 }
                 val launchMultiPhoto: () -> Unit = {
                     multiPhotoPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+                val launchCollectionPicker: () -> Unit = {
+                    collectionPhotoPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 }
@@ -90,16 +105,49 @@ class MainActivity : ComponentActivity() {
                     AnimatedContent(
                         targetState = uiState.destination,
                         transitionSpec = {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                            val involvesEditor = targetState == PixDestination.EDITOR ||
+                                initialState == PixDestination.EDITOR
+                            if (involvesEditor) {
+                                fadeIn(
+                                    animationSpec = tween(
+                                        durationMillis = 420,
+                                        delayMillis = 90,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ) togetherWith fadeOut(
+                                    animationSpec = tween(
+                                        durationMillis = 240,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                            } else {
+                                fadeIn(
+                                    animationSpec = tween(
+                                        durationMillis = 240,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                ) togetherWith fadeOut(
+                                    animationSpec = tween(
+                                        durationMillis = 180,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                            }
                         },
                         label = "pixScreenNav"
                     ) { dest ->
                         when (dest) {
                             PixDestination.HOME -> StudioHomeScreen(
                                 recipes = uiState.recipes,
+                                recipeThumbnails = uiState.recipeThumbnails,
+                                collectionCount = uiState.collectionPhotos.size,
                                 hasActivePhoto = uiState.sourceBitmap != null,
                                 hasCollageItems = uiState.collageState.items.isNotEmpty(),
+                                hasPlayedLaunchFlash = uiState.hasPlayedLaunchFlash,
+                                feedback = viewModel.feedback,
+                                onLaunchFlashFinished = viewModel::markLaunchFlashPlayed,
                                 onOpenSettings = { viewModel.navigate(PixDestination.SETTINGS) },
+                                onOpenCollection = { viewModel.openCollection() },
                                 onPickPhoto = launchSinglePhoto,
                                 onResumeEditor = { viewModel.navigate(PixDestination.EDITOR) },
                                 onPickCollagePhotos = launchMultiPhoto,
@@ -108,6 +156,22 @@ class MainActivity : ComponentActivity() {
                                     viewModel.selectRecipeFromHome(recipe)
                                     launchSinglePhoto()
                                 }
+                            )
+
+                            PixDestination.COLLECTION -> CollectionScreen(
+                                photos = uiState.collectionPhotos,
+                                thumbnails = uiState.collectionThumbs,
+                                formatFilter = uiState.collectionFormatFilter,
+                                selectedBatchIds = uiState.selectedBatchIds,
+                                feedback = viewModel.feedback,
+                                onBack = { viewModel.navigate(PixDestination.HOME) },
+                                onAddPhotos = launchCollectionPicker,
+                                onSelectFilter = viewModel::setCollectionFormatFilter,
+                                onOpenSinglePhoto = viewModel::openCollectionPhotoSingle,
+                                onToggleBatchSelection = viewModel::toggleBatchSelection,
+                                onClearBatchSelection = viewModel::clearBatchSelection,
+                                onRemoveStaged = viewModel::removeStagedPhoto,
+                                onStartBatchEdit = viewModel::startBatchEdit
                             )
 
                             PixDestination.SETTINGS -> SettingsScreen(
@@ -128,10 +192,16 @@ class MainActivity : ComponentActivity() {
                                 onRedo = viewModel::redo,
                                 onReset = viewModel::resetEdits,
                                 onExport = viewModel::exportEditedPhoto,
+                                onShare = viewModel::shareEditedPhoto,
                                 onSendToCollage = viewModel::sendEditedPhotoToCollage,
                                 onUpdateEdit = viewModel::updateEditState,
                                 onCommitEdit = viewModel::commitCurrentEdit,
                                 onAutoEnhance = viewModel::applyAutoEnhance,
+                                onSelectFilterCategory = viewModel::ensureCategoryThumbnails,
+                                onSelectBatchIndex = viewModel::selectBatchPreview,
+                                onExportBatch = viewModel::exportBatchEdits,
+                                onExitBatch = viewModel::exitBatchEdit,
+                                onCreateFolder = viewModel::createRecipeFolder,
                                 onSaveRecipe = viewModel::saveRecipe,
                                 onApplyRecipe = viewModel::applyRecipe,
                                 onDeleteRecipe = viewModel::deleteRecipe,
@@ -141,6 +211,7 @@ class MainActivity : ComponentActivity() {
                             PixDestination.COLLAGE -> CollageScreen(
                                 collageState = uiState.collageState,
                                 extractedColors = uiState.extractedColors,
+                                harmoniousColors = uiState.harmoniousColors,
                                 isExporting = uiState.isExportingCollage,
                                 renderer = viewModel.collageRenderer,
                                 feedback = viewModel.feedback,
@@ -160,10 +231,20 @@ class MainActivity : ComponentActivity() {
                                 onSetBackgroundColor = viewModel::setCollageBackground,
                                 onSetAspect = viewModel::setCollageAspect,
                                 onSetLayout = viewModel::setCollageLayout,
-                                onExport = viewModel::exportCollage
+                                onExport = viewModel::exportCollage,
+                                onShare = viewModel::shareCollage
                             )
                         }
                     }
+
+                    // Global sleek top loading indicator
+                    PixTopLoadingBar(
+                        label = uiState.loadingLabel,
+                        progress = uiState.loadingProgress,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                    )
 
                     AnimatedVisibility(
                         visible = uiState.statusMessage != null,

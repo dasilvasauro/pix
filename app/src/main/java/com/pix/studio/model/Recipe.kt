@@ -13,6 +13,7 @@ data class Recipe(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val tag: String = "Autoral",
+    val folder: String = DEFAULT_FOLDER,
     val createdAt: Long = System.currentTimeMillis(),
     val isBuiltIn: Boolean = false,
     val editState: EditState
@@ -25,27 +26,77 @@ data class Recipe(
         )
         return "PIX1:$encoded"
     }
+
+    companion object {
+        const val DEFAULT_FOLDER = "Geral"
+    }
 }
 
 class RecipeRepository(context: Context) {
     private val file = File(context.filesDir, "pix_recipes.json")
+    private val foldersFile = File(context.filesDir, "pix_recipe_folders.json")
 
     fun loadAll(): List<Recipe> {
-        val userRecipes = try {
-            if (file.exists()) {
-                json.decodeFromString<List<Recipe>>(file.readText(Charsets.UTF_8))
+        val userRecipes = loadUserOnly()
+        return builtInRecipes() + userRecipes
+    }
+
+    fun loadFolders(): List<String> {
+        val saved = try {
+            if (foldersFile.exists()) {
+                json.decodeFromString<List<String>>(foldersFile.readText(Charsets.UTF_8))
             } else {
                 emptyList()
             }
         } catch (_: Exception) {
             emptyList()
         }
-        return builtInRecipes() + userRecipes
+        val fromRecipes = loadAll().map { it.folder.trim() }.filter { it.isNotEmpty() }
+        val merged = linkedSetOf<String>()
+        merged.addAll(STARTER_FOLDERS)
+        merged.addAll(saved.map { it.trim() }.filter { it.isNotEmpty() })
+        merged.addAll(fromRecipes)
+        return merged.toList()
+    }
+
+    fun addFolder(rawName: String): List<String> {
+        val clean = rawName.trim().take(24)
+        if (clean.isEmpty()) return loadFolders()
+        val current = loadSavedFoldersOnly().toMutableList()
+        if (current.none { it.equals(clean, ignoreCase = true) } &&
+            STARTER_FOLDERS.none { it.equals(clean, ignoreCase = true) }
+        ) {
+            current.add(clean)
+            persistFolders(current)
+        }
+        return loadFolders()
+    }
+
+    fun deleteFolder(rawName: String): Pair<List<String>, List<Recipe>> {
+        val clean = rawName.trim()
+        if (clean.isEmpty() || STARTER_FOLDERS.any { it.equals(clean, ignoreCase = true) }) {
+            return loadFolders() to loadAll()
+        }
+        val updatedFolders = loadSavedFoldersOnly().filterNot { it.equals(clean, ignoreCase = true) }
+        persistFolders(updatedFolders)
+
+        val updatedUsers = loadUserOnly().map { recipe ->
+            if (recipe.folder.equals(clean, ignoreCase = true)) {
+                recipe.copy(folder = Recipe.DEFAULT_FOLDER)
+            } else {
+                recipe
+            }
+        }
+        persist(updatedUsers)
+        return loadFolders() to (builtInRecipes() + updatedUsers)
     }
 
     fun saveUserRecipe(recipe: Recipe): List<Recipe> {
+        val targetFolder = recipe.folder.trim().ifEmpty { Recipe.DEFAULT_FOLDER }
+        addFolder(targetFolder)
         val currentUser = loadUserOnly().toMutableList()
         val cleaned = recipe.copy(
+            folder = targetFolder,
             isBuiltIn = false,
             editState = recipe.editState.withoutGeometry()
         )
@@ -72,8 +123,11 @@ class RecipeRepository(context: Context) {
             val payload = trimmed.removePrefix("PIX1:")
             val bytes = Base64.decode(payload, Base64.URL_SAFE or Base64.NO_WRAP)
             val parsed = json.decodeFromString<Recipe>(String(bytes, Charsets.UTF_8))
+            val folder = parsed.folder.trim().ifEmpty { Recipe.DEFAULT_FOLDER }
+            addFolder(folder)
             parsed.copy(
                 id = UUID.randomUUID().toString(),
+                folder = folder,
                 isBuiltIn = false,
                 createdAt = System.currentTimeMillis(),
                 editState = parsed.editState.withoutGeometry()
@@ -95,6 +149,18 @@ class RecipeRepository(context: Context) {
         }
     }
 
+    private fun loadSavedFoldersOnly(): List<String> {
+        return try {
+            if (foldersFile.exists()) {
+                json.decodeFromString<List<String>>(foldersFile.readText(Charsets.UTF_8))
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun persist(recipes: List<Recipe>) {
         try {
             file.writeText(json.encodeToString(recipes), Charsets.UTF_8)
@@ -103,7 +169,17 @@ class RecipeRepository(context: Context) {
         }
     }
 
+    private fun persistFolders(folders: List<String>) {
+        try {
+            foldersFile.writeText(json.encodeToString(folders), Charsets.UTF_8)
+        } catch (_: Exception) {
+            // Ignore write errors gracefully
+        }
+    }
+
     companion object {
+        val STARTER_FOLDERS = listOf("Editorial", "Retrato", "Noite", Recipe.DEFAULT_FOLDER)
+
         val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
@@ -114,6 +190,7 @@ class RecipeRepository(context: Context) {
                 id = "builtin_iphone_natural",
                 name = "iPhone Natural",
                 tag = "Editorial",
+                folder = "Editorial",
                 isBuiltIn = true,
                 editState = EditState(
                     filterId = "iphone",
@@ -130,6 +207,7 @@ class RecipeRepository(context: Context) {
                 id = "builtin_domingo_dourado",
                 name = "Domingo Dourado",
                 tag = "Golden Hour",
+                folder = "Editorial",
                 isBuiltIn = true,
                 editState = EditState(
                     filterId = "iphone_amber",
@@ -147,6 +225,7 @@ class RecipeRepository(context: Context) {
                 id = "builtin_retrato_editorial",
                 name = "Retrato Editorial",
                 tag = "Retrato",
+                folder = "Retrato",
                 isBuiltIn = true,
                 editState = EditState(
                     filterId = "portra_400",
@@ -163,6 +242,7 @@ class RecipeRepository(context: Context) {
                 id = "builtin_noite_filme",
                 name = "Noite em Filme",
                 tag = "Noturno",
+                folder = "Noite",
                 isBuiltIn = true,
                 editState = EditState(
                     filterId = "cinestill_800t",

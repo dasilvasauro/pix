@@ -93,6 +93,8 @@ data class EditState(
     // Fun & Depth
     val fisheyeStrength: Float = 0f,
     val fisheyeCircular: Boolean = false,
+    val fisheyeCenterX: Float = 0.5f,
+    val fisheyeCenterY: Float = 0.5f,
     val bokehMode: BokehMode = BokehMode.OFF,
     val bokehStrength: Float = 0f,
     val bokehHighlightBloom: Float = 0.55f,
@@ -115,6 +117,8 @@ data class EditState(
         rotationQuarterTurns = 0,
         flipHorizontal = false,
         aspectRatio = CropAspect.ORIGINAL,
+        fisheyeCenterX = 0.5f,
+        fisheyeCenterY = 0.5f,
         bokehFocusX = 0.5f,
         bokehFocusY = 0.5f
     )
@@ -141,6 +145,7 @@ data class EditState(
             vignette == 0f && chromaticAberration == 0f &&
             shadowTintStrength == 0f && highlightTintStrength == 0f &&
             fisheyeStrength == 0f && !fisheyeCircular &&
+            fisheyeCenterX == 0.5f && fisheyeCenterY == 0.5f &&
             bokehMode == BokehMode.OFF && bokehStrength == 0f &&
             straightenDegrees == 0f && rotationQuarterTurns == 0 && !flipHorizontal &&
             aspectRatio == CropAspect.ORIGINAL &&

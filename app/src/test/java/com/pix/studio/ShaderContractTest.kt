@@ -26,6 +26,7 @@ class ShaderContractTest {
     fun coreUniformsExistAcrossPasses() {
         assertTrue(PhotoShaders.PASS1_GEOMETRY_DENOISE_FRAG.contains("uniform float uFisheyeStrength;"))
         assertTrue(PhotoShaders.PASS1_GEOMETRY_DENOISE_FRAG.contains("uniform float uFisheyeCircular;"))
+        assertTrue(PhotoShaders.PASS1_GEOMETRY_DENOISE_FRAG.contains("uniform vec2 uFisheyeCenter;"))
         assertTrue(PhotoShaders.PASS1_GEOMETRY_DENOISE_FRAG.contains("uniform float uDenoise;"))
 
         assertTrue(PhotoShaders.PASS2_BOKEH_FRAG.contains("uniform float uBokehMode;"))

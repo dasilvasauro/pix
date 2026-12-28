@@ -7,13 +7,15 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pix.studio.model.AccentOption
-import com.pix.studio.model.HslChannel
+import com.pix.studio.model.FilterCategory
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -74,57 +76,87 @@ class PixScreenshotTest {
         val portrait = loadTestAsset("sample_portrait.jpg")
         val coffee = loadTestAsset("sample_coffee.jpg")
 
-        // Use strong Navy default explicitly so screenshots demonstrate the vivid navy fallback
+        // Use strong Navy default explicitly so screenshots show crisp accent contrast
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.setAccentOption(AccentOption.NAVY)
         }
 
-        // 1) Scrollable Home (Navy accent + Michroma)
-        composeRule.onNodeWithText("PIX").fetchSemanticsNode()
-        saveScreenshot("01_home.png")
-
-        // 2) Settings with Accent Color picker + Sound + Haptics
-        composeRule.onNodeWithContentDescription("Configurações").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.SETTINGS
+        // Wait for launch flash animation + cafe reference recipe thumbnails
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            val st = composeRule.activity.pixViewModel.uiState.value
+            st.hasPlayedLaunchFlash && st.recipeThumbnails.isNotEmpty()
         }
-        saveScreenshot("02_settings.png")
+        Thread.sleep(600)
+        // 1) Home screen after flash settled + COLEÇÃO card + cafe-rendered RECEITAS RÁPIDAS
+        saveScreenshot("01_home_recipes_cafe.png")
 
-        // 3) Editor — iPhone filter + accent SALVAR
+        // 2) Collection screen with photos, format filter tabs & 2 batch-selected items
+        composeRule.runOnIdle {
+            composeRule.activity.pixViewModel.loadCollectionForTesting(
+                listOf(portrait, coffee, portrait, coffee),
+                preselectCount = 2
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.COLLECTION &&
+                composeRule.activity.pixViewModel.uiState.value.selectedBatchIds.size == 2
+        }
+        saveScreenshot("02_collection_batch.png")
+
+        // 3) Editor — 6 Filter categories + Share button + Câmeras thumbnails
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadBitmapForTesting(portrait)
         }
         composeRule.waitUntil(timeoutMillis = 25_000) {
-            composeRule.activity.pixViewModel.uiState.value.filterThumbnails.size >= 8
+            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.EDITOR &&
+                composeRule.activity.pixViewModel.uiState.value.filterThumbnails.size >= 6
         }
         composeRule.onNodeWithText("iPhone").performClick()
-        Thread.sleep(900)
-        saveScreenshot("03_editor_iphone_filter.png")
+        Thread.sleep(800)
+        saveScreenshot("03_editor_filter_categories.png")
 
-        // 4) Editor — Clean 2-level text-only Adjustments hierarchy
-        composeRule.onNodeWithText("AJUSTES").performClick()
+        // 4) Editor — Sépia category + Sépia Clássico applied
+        composeRule.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("SÉPIA"))
+        composeRule.onNodeWithText("SÉPIA").performClick()
+        composeRule.runOnIdle {
+            composeRule.activity.pixViewModel.ensureCategoryThumbnails(FilterCategory.SEPIA)
+        }
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.activity.pixViewModel.uiState.value.filterThumbnails.containsKey("sepia_classico")
+        }
+        composeRule.onNodeWithText("Sépia Clássico").performClick()
+        Thread.sleep(800)
+        saveScreenshot("04_editor_sepia_filter.png")
+
+        // 5) Editor — Óptica -> Fisheye with 3D trackball + off-center crosshair on canvas
+        composeRule.onNodeWithText("ÓPTICA").performClick()
+        composeRule.onNodeWithText("FISHEYE").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.updateEditState(
-                { it.copy(exposure = 0.16f, contrast = 0.12f, highlights = -0.18f, shadows = 0.14f) },
+                {
+                    it.copy(
+                        filterId = "none",
+                        fisheyeStrength = 0.72f,
+                        fisheyeCircular = false,
+                        fisheyeCenterX = 0.34f,
+                        fisheyeCenterY = 0.38f
+                    )
+                },
                 commitHistory = true
             )
         }
         Thread.sleep(800)
-        saveScreenshot("04_editor_adjust_hierarchy.png")
+        saveScreenshot("05_editor_fisheye_3d_trackball.png")
 
-        // 5) Editor — HSL with clean text-only tabs
-        composeRule.onNodeWithText("HSL").performClick()
-        composeRule.runOnIdle {
-            composeRule.activity.pixViewModel.updateEditState({ cur ->
-                val list = cur.normalizedHsl().toMutableList()
-                list[1] = HslChannel(hue = 0.06f, saturation = 0.18f, luminance = 0.08f)
-                cur.copy(hsl = list)
-            }, commitHistory = false)
+        // 6) Editor — Receitas tab with folder strip + live rendered thumbnails
+        composeRule.onNodeWithText("RECEITAS").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.activity.pixViewModel.uiState.value.recipeThumbnails.size >= 3
         }
         Thread.sleep(700)
-        saveScreenshot("05_editor_hsl.png")
+        saveScreenshot("06_editor_recipes_folders.png")
 
-        // 6) Collage — Rotation Assistant precision dial + alignment guides + degree badge
+        // 7) Collage — Cores -> Fundo with photo-derived suggestions + full RGB color picker + Share button
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadCollageForTesting(listOf(portrait, coffee))
         }
@@ -132,25 +164,21 @@ class PixScreenshotTest {
             composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.COLLAGE &&
                 composeRule.activity.pixViewModel.uiState.value.collageState.items.size == 2
         }
-        composeRule.onNodeWithText("AJUSTAR").performClick()
-        composeRule.runOnIdle {
-            composeRule.activity.pixViewModel.setSelectedRotation(0f)
-        }
-        Thread.sleep(800)
-        saveScreenshot("06_collage_adjust_rotation.png")
-
-        // 7) Collage — Cores -> FUNDO full HSV color picker on a custom background color
         composeRule.onNodeWithText("CORES").performClick()
         composeRule.onNodeWithText("FUNDO").performClick()
         composeRule.runOnIdle {
-            composeRule.activity.pixViewModel.setCollageBackground(0xFF1F2B3D.toInt())
+            composeRule.activity.pixViewModel.setCollageBackground(0xFF1F3B5C.toInt())
         }
-        Thread.sleep(700)
-        saveScreenshot("07_collage_bg_color_picker.png")
+        Thread.sleep(800)
+        saveScreenshot("07_collage_rgb_bg_picker.png")
 
-        // 8) Collage — Layout tab with Instagram sizes
-        composeRule.onNodeWithText("LAYOUT").performClick()
-        Thread.sleep(700)
-        saveScreenshot("08_collage_instagram_layout.png")
+        // 8) Settings screen with accent color options
+        composeRule.runOnIdle {
+            composeRule.activity.pixViewModel.navigate(PixDestination.SETTINGS)
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.SETTINGS
+        }
+        saveScreenshot("08_settings_accents.png")
     }
 }

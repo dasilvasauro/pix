@@ -36,6 +36,7 @@ object PhotoShaders {
         uniform float uStraightenRad;
         uniform float uFisheyeStrength;
         uniform float uFisheyeCircular;
+        uniform vec2 uFisheyeCenter;
         uniform float uDenoise;
 
         // Clean exact crop + transform mapper
@@ -46,7 +47,9 @@ object PhotoShaders {
             p.x *= outAspect;
 
             if (uFisheyeStrength > 0.001) {
-                float r = length(p);
+                vec2 centerP = (uFisheyeCenter - 0.5) * vec2(outAspect, 1.0);
+                vec2 d = p - centerP;
+                float r = length(d);
                 if (uFisheyeCircular > 0.5) {
                     float circleR = min(outAspect, 1.0) * 0.49;
                     float rn = r / max(circleR, 0.001);
@@ -59,13 +62,13 @@ object PhotoShaders {
                     float targetRn = sin(rn * 1.5707963 * 0.92) / sin(1.5707963 * 0.92);
                     float blendedRn = mix(rn, targetRn * pow(max(rn, 0.0), 0.72 + uFisheyeStrength * 0.25), clamp(uFisheyeStrength, 0.0, 1.0));
                     float s = (rn > 0.0001) ? (blendedRn / rn) : 1.0;
-                    p *= s * mix(1.0, 0.88, clamp(warp * 0.15, 0.0, 0.25));
+                    p = centerP + d * (s * mix(1.0, 0.88, clamp(warp * 0.15, 0.0, 0.25)));
                 } else {
                     float maxDist = length(vec2(outAspect * 0.5, 0.5));
                     float rn = r / max(maxDist, 0.001);
                     float k = uFisheyeStrength * 0.88;
                     float zoom = 1.0 / (1.0 + k * 0.62);
-                    p *= zoom * (1.0 + k * rn * rn);
+                    p = centerP + d * (zoom * (1.0 + k * rn * rn));
                 }
             }
 

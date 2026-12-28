@@ -104,8 +104,17 @@ class GpuPhotoEngine {
         source: Bitmap,
         preset: CameraFilterPreset,
         size: Int = 168
+    ): Bitmap = renderStateThumbnail(
+        source,
+        EditState(filterId = preset.id, filterStrength = preset.defaultStrength),
+        size
+    )
+
+    suspend fun renderStateThumbnail(
+        source: Bitmap,
+        state: EditState,
+        size: Int = 180
     ): Bitmap = withContext(glDispatcher) {
-        val state = EditState(filterId = preset.id, filterStrength = preset.defaultStrength)
         if (eglFailed) {
             return@withContext cpuFallback(source, state, size)
         }
@@ -250,6 +259,7 @@ class GpuPhotoEngine {
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog1, "uStraightenRad"), (state.straightenDegrees * PI / 180.0).toFloat())
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog1, "uFisheyeStrength"), state.fisheyeStrength)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog1, "uFisheyeCircular"), if (state.fisheyeCircular) 1f else 0f)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(prog1, "uFisheyeCenter"), state.fisheyeCenterX, state.fisheyeCenterY)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog1, "uDenoise"), state.denoise)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 

@@ -7,8 +7,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Extracts harmonious border color swatches directly from photos
- * so users can tint 2D Polaroids and classic frames to match their image.
+ * Extracts dominant and harmonious border/background color swatches directly from photos
+ * so users can tint 2D Polaroids and match collage canvases to their image.
  */
 object ColorPaletteExtractor {
 
@@ -26,7 +26,6 @@ object ColorPaletteExtractor {
                     val r = Color.red(p)
                     val g = Color.green(p)
                     val b = Color.blue(p)
-                    // Skip near-pure-black / noise pixels
                     if (r + g + b in 45..735) {
                         val key = ((r / 32) shl 8) or ((g / 32) shl 4) or (b / 32)
                         val acc = buckets.getOrPut(key) { LongArray(4) }
@@ -55,6 +54,55 @@ object ColorPaletteExtractor {
             if (distinct) chosen.add(color)
         }
         return chosen
+    }
+
+    /**
+     * Generates a curated background palette derived from the photo:
+     * dominant tones plus a soft light tint and deep harmonious shade.
+     */
+    fun extractHarmoniousPalette(bitmaps: List<Bitmap>, maxColors: Int = 6): List<Int> {
+        val dominant = extractPalette(bitmaps, maxColors = 4)
+        if (dominant.isEmpty()) return emptyList()
+
+        val result = mutableListOf<Int>()
+        val primaryHsv = FloatArray(3)
+        Color.colorToHSV(dominant.first(), primaryHsv)
+
+        // 1) Deep muted editorial shade harmonious with dominant hue
+        val deepShade = Color.HSVToColor(
+            floatArrayOf(primaryHsv[0], (primaryHsv[1] * 0.42f).coerceIn(0.08f, 0.38f), 0.14f)
+        )
+        result.add(deepShade)
+
+        // 2) Dominant photo colors
+        dominant.forEach { c ->
+            if (result.size < maxColors && result.all { colorDistance(it, c) > 36 }) {
+                result.add(c)
+            }
+        }
+
+        // 3) Soft airy tint harmonized with primary hue
+        if (result.size < maxColors) {
+            val softTint = Color.HSVToColor(
+                floatArrayOf(primaryHsv[0], (primaryHsv[1] * 0.24f).coerceIn(0.04f, 0.20f), 0.90f)
+            )
+            if (result.all { colorDistance(it, softTint) > 36 }) {
+                result.add(softTint)
+            }
+        }
+
+        // 4) Analogous complement muted shade if space remains
+        if (result.size < maxColors) {
+            val compHue = (primaryHsv[0] + 180f) % 360f
+            val mutedComp = Color.HSVToColor(
+                floatArrayOf(compHue, (primaryHsv[1] * 0.32f).coerceIn(0.08f, 0.28f), 0.24f)
+            )
+            if (result.all { colorDistance(it, mutedComp) > 36 }) {
+                result.add(mutedComp)
+            }
+        }
+
+        return result.take(maxColors)
     }
 
     private fun colorDistance(c1: Int, c2: Int): Int {
