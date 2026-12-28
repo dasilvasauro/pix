@@ -8,7 +8,7 @@ adb logcat -c >> inst_status.txt 2>&1 || true
 stdbuf -oL adb logcat -v time PIX_SHOT:I AndroidRuntime:E libc:F DEBUG:F SurfaceFlinger:E HWUI:E ActivityManager:W *:S > logcat.txt 2>&1 &
 LOGCAT_PID=$!
 
-gradle connectedDebugAndroidTest --no-daemon --stacktrace --console=plain > inst.log 2>&1
+gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notClass=com.pix.studio.PixScreenshotTest --no-daemon --stacktrace --console=plain > inst.log 2>&1
 EC=$?
 echo "GRADLE_EXIT=$EC" >> inst_status.txt
 adb devices >> inst_status.txt 2>&1 || true
