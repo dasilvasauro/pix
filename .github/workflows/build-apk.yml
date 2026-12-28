@@ -97,15 +97,17 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          gpu: swiftshader_indirect
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace --console=plain > /tmp/inst.log 2>&1
+            echo "EMULATOR_READY" > inst_status.txt
+            gradle connectedDebugAndroidTest --no-daemon --stacktrace --console=plain > inst.log 2>&1
             EC=$?
-            cat /tmp/inst.log
+            echo "GRADLE_EXIT=$EC" >> inst_status.txt
+            cat inst.log
             if [ $EC -ne 0 ]; then
-              grep -E "^e: |FAILED|AssertionError|Exception|Error:" /tmp/inst.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+              grep -E "^e: |FAILED|AssertionError|Exception|Error:|What went wrong" inst.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+              tail -n 20 inst.log | while IFS= read -r line; do echo "::warning::$line"; done
               exit $EC
             fi
 
@@ -114,7 +116,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PIX-Emulator-Test-Report
-          path: app/build/reports/androidTests/connected/
+          path: |
+            app/build/reports/androidTests/connected/
+            inst.log
+            inst_status.txt
           retention-days: 30
 
   build-apk:
