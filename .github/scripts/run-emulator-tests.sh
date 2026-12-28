@@ -5,12 +5,13 @@ echo "EMULATOR_READY" > inst_status.txt
 adb devices >> inst_status.txt 2>&1 || true
 
 adb logcat -c >> inst_status.txt 2>&1 || true
-adb logcat -v time PIX_SHOT:I AndroidRuntime:E libc:F DEBUG:F ActivityManager:W *:S > logcat.txt 2>&1 &
+stdbuf -oL adb logcat -v time PIX_SHOT:I AndroidRuntime:E libc:F DEBUG:F SurfaceFlinger:E HWUI:E ActivityManager:W *:S > logcat.txt 2>&1 &
 LOGCAT_PID=$!
 
 gradle connectedDebugAndroidTest --no-daemon --stacktrace --console=plain > inst.log 2>&1
 EC=$?
 echo "GRADLE_EXIT=$EC" >> inst_status.txt
+adb devices >> inst_status.txt 2>&1 || true
 kill "$LOGCAT_PID" 2>/dev/null || true
 wait "$LOGCAT_PID" 2>/dev/null || true
 cat inst.log
@@ -31,14 +32,17 @@ if [ "$EC" -ne 0 ]; then
   fi
   SHOTS=$(ls -1 preview_shots/*.png 2>/dev/null | wc -l)
   echo "::warning::Screenshots pulled before exit: $SHOTS"
+  echo "::warning::=== ADB DEVICES POST-RUN ==="
+  tail -n 6 inst_status.txt | while IFS= read -r line; do echo "::warning::$line"; done
   if [ -f "logcat.txt" ]; then
-    grep -E "PIX_SHOT|FATAL|SIGSEGV|OutOfMemory|DeadObject|AssertionError" logcat.txt | tail -n 25 | while IFS= read -r line; do
-      echo "::warning::$line"
-    done
+    echo "::warning::=== PIX_SHOT ==="
+    grep "PIX_SHOT" logcat.txt | tail -n 30 | while IFS= read -r line; do echo "::warning::$line"; done
+    echo "::warning::=== LOGCAT ERRORS ==="
+    grep -E "FATAL|SIGSEGV|OutOfMemory|DeadObject|AssertionError|E/AndroidRuntime|E/SurfaceFlinger|E/HWUI" logcat.txt | tail -n 20 | while IFS= read -r line; do echo "::warning::$line"; done
   fi
-  grep -v '^[[:space:]]*$' inst.log | tail -n 15 | while IFS= read -r line; do
-    echo "::warning::$line"
-  done
+  echo "::warning::=== HOST MEM / DMESG ==="
+  free -m | while IFS= read -r line; do echo "::warning::$line"; done
+  dmesg 2>/dev/null | grep -iE "oom|killed|segfault|qemu|emulator" | tail -n 15 | while IFS= read -r line; do echo "::warning::$line"; done
   exit "$EC"
 fi
 

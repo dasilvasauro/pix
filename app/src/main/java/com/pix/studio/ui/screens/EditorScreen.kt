@@ -81,7 +81,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -435,7 +434,6 @@ fun EditorScreen(
                 Box(
                     modifier = Modifier
                         .aspectRatio(bmpAspect, matchHeightConstraintsFirst = true)
-                        .graphicsLayer { alpha = photoFadeAlpha.value }
                         .pointerInput(uiState.editState.bokehMode, activeTab, opticsSubTab) {
                             detectTapGestures(
                                 onPress = {
@@ -475,6 +473,7 @@ fun EditorScreen(
                         bitmap = activeBmp.asImageBitmap(),
                         contentDescription = "Prévia da foto",
                         contentScale = ContentScale.FillBounds,
+                        alpha = photoFadeAlpha.value,
                         modifier = Modifier.fillMaxSize()
                     )
 

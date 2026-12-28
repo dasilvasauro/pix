@@ -39,8 +39,10 @@ class PixScreenshotTest {
     private fun saveScreenshot(filename: String) {
         Log.i("PIX_SHOT", "SAVING $filename")
         composeRule.waitForIdle()
+        Log.i("PIX_SHOT", "AFTER waitForIdle $filename")
         Thread.sleep(750)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        Log.i("PIX_SHOT", "CALLING takeScreenshot $filename")
         val bmp = instrumentation.uiAutomation.takeScreenshot()
             ?: error("uiAutomation.takeScreenshot() returned null for $filename")
         val targetCtx = instrumentation.targetContext
