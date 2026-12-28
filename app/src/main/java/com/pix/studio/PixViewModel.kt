@@ -655,18 +655,16 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         currentActiveFilterCategory = category
         val src = interactiveSourceBitmap ?: _uiState.value.sourceBitmap ?: return
         val existing = _uiState.value.filterThumbnails
-        val priority = CameraFilters.byCategory(category).filter { it.id !in existing }
-        val rest = CameraFilters.ALL.filter { it.category != category && it.id !in existing }
-        if (priority.isEmpty() && rest.isEmpty()) return
+        val missing = CameraFilters.byCategory(category).filter { it.id !in existing }
+        if (missing.isEmpty()) return
 
         thumbJob?.cancel()
         thumbJob = viewModelScope.launch {
             val map = LinkedHashMap(_uiState.value.filterThumbnails)
-            for (preset in priority + rest) {
-                if (preset.id in map) continue
-                val thumb = gpuEngine.renderThumbnail(src, preset, size = 148)
+            for (preset in missing) {
+                val thumb = gpuEngine.renderThumbnail(src, preset, size = 144)
                 map[preset.id] = thumb
-                if (map.size % 2 == 0 || preset == priority.lastOrNull() || map.size == CameraFilters.ALL.size) {
+                if (map.size % 2 == 0 || preset == missing.last()) {
                     _uiState.update { it.copy(filterThumbnails = map.toMap()) }
                 }
             }
@@ -687,7 +685,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 val thumb = gpuEngine.renderStateThumbnail(
                     source = src,
                     state = recipe.editState.withoutGeometry(),
-                    size = 180
+                    size = 160
                 )
                 map[recipe.id] = thumb
                 if (map.size % 2 == 0 || map.size == recipes.size) {

@@ -15,7 +15,7 @@ adb shell ls -la /sdcard/Download/pix_shots/ >> inst_status.txt 2>&1 || true
 ls -la preview_shots/ >> inst_status.txt 2>&1 || true
 
 if [ "$EC" -ne 0 ]; then
-  grep -E "^e: |FAILED|AssertionError|Exception|Error:|What went wrong" inst.log | head -n 20 | while IFS= read -r line; do
+  grep -E "^e: |FAILED|AssertionError|Exception|Error:|What went wrong" inst.log | head -n 25 | while IFS= read -r line; do
     echo "::error::$line"
   done
   if [ -d "app/build/outputs/androidTest-results/connected" ]; then
@@ -23,6 +23,8 @@ if [ "$EC" -ne 0 ]; then
       echo "::error::$line"
     done
   fi
+  SHOTS=$(ls -1 preview_shots/*.png 2>/dev/null | wc -l)
+  echo "::warning::Screenshots pulled before exit: $SHOTS"
   grep -v '^[[:space:]]*$' inst.log | tail -n 15 | while IFS= read -r line; do
     echo "::warning::$line"
   done

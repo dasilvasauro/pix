@@ -116,16 +116,16 @@ class PixScreenshotTest {
         saveScreenshot("03_editor_filter_categories.png")
 
         // 4) Editor — Sépia category + Sépia Clássico applied
-        composeRule.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("SÉPIA"))
-        composeRule.onNodeWithText("SÉPIA").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.ensureCategoryThumbnails(FilterCategory.SEPIA)
         }
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.activity.pixViewModel.uiState.value.filterThumbnails.containsKey("sepia_classico")
         }
+        composeRule.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("SÉPIA"))
+        composeRule.onNodeWithText("SÉPIA").performClick()
         composeRule.onNodeWithText("Sépia Clássico").performClick()
-        Thread.sleep(800)
+        Thread.sleep(700)
         saveScreenshot("04_editor_sepia_filter.png")
 
         // 5) Editor — Óptica -> Fisheye with 3D trackball + off-center crosshair on canvas
