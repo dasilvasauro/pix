@@ -22,27 +22,34 @@ adb shell ls -la /sdcard/Download/pix_shots/ >> inst_status.txt 2>&1 || true
 ls -la preview_shots/ >> inst_status.txt 2>&1 || true
 
 if [ "$EC" -ne 0 ]; then
-  grep -E "^e: |FAILED|AssertionError|Exception|Error:|What went wrong" inst.log | head -n 25 | while IFS= read -r line; do
+  SHOTS=$(ls -1 preview_shots/*.png 2>/dev/null | wc -l)
+
+  grep -E "^e: |FAILED|AssertionError|What went wrong" inst.log | head -n 5 | while IFS= read -r line; do
     echo "::error::$line"
   done
-  if [ -d "app/build/outputs/androidTest-results/connected" ]; then
-    grep -rnE "failure|message=" app/build/outputs/androidTest-results/connected/ | head -n 20 | while IFS= read -r line; do
-      echo "::error::$line"
-    done
-  fi
-  SHOTS=$(ls -1 preview_shots/*.png 2>/dev/null | wc -l)
-  echo "::warning::Screenshots pulled before exit: $SHOTS"
-  echo "::warning::=== ADB DEVICES POST-RUN ==="
-  tail -n 6 inst_status.txt | while IFS= read -r line; do echo "::warning::$line"; done
+
   if [ -f "logcat.txt" ]; then
-    echo "::warning::=== PIX_SHOT ==="
-    grep "PIX_SHOT" logcat.txt | tail -n 30 | while IFS= read -r line; do echo "::warning::$line"; done
-    echo "::warning::=== LOGCAT ERRORS ==="
-    grep -E "FATAL|SIGSEGV|OutOfMemory|DeadObject|AssertionError|E/AndroidRuntime|E/SurfaceFlinger|E/HWUI" logcat.txt | tail -n 20 | while IFS= read -r line; do echo "::warning::$line"; done
+    PIX_TAIL=$(grep "PIX_SHOT" logcat.txt | tail -n 14 | sed 's/.*PIX_SHOT([^)]*): //' | awk '{printf "%s | ", $0}')
+    echo "::warning::PIX_SHOT_TAIL: ${PIX_TAIL:-EMPTY}"
+
+    LOG_ERR=$(grep -E "FATAL|SIGSEGV|OutOfMemory|DeadObject|AssertionError|E/AndroidRuntime|E/SurfaceFlinger|E/HWUI" logcat.txt | tail -n 8 | awk '{printf "%s | ", $0}')
+    echo "::warning::LOGCAT_ERR: ${LOG_ERR:-NONE}"
+  else
+    echo "::warning::PIX_SHOT_TAIL: NO_LOGCAT_FILE"
   fi
-  echo "::warning::=== HOST MEM / DMESG ==="
-  free -m | while IFS= read -r line; do echo "::warning::$line"; done
-  dmesg 2>/dev/null | grep -iE "oom|killed|segfault|qemu|emulator" | tail -n 15 | while IFS= read -r line; do echo "::warning::$line"; done
+
+  TEST_TAIL=$(grep -E "Starting|PASSED|FAILED|PixScreenshotTest|PixUiInstrumentedTest|GpuPhotoEngine|CollageAndPersistence" inst.log | tail -n 12 | awk '{printf "%s | ", $0}')
+  echo "::warning::TEST_TAIL: ${TEST_TAIL:-EMPTY}"
+
+  HOST_MEM=$(free -m | awk '{printf "%s | ", $0}')
+  echo "::warning::HOST_MEM: ${HOST_MEM:-EMPTY}"
+
+  HOST_DMESG=$(dmesg 2>/dev/null | grep -iE "oom|killed|segfault|qemu|emulator|swiftshader|abort" | tail -n 8 | awk '{printf "%s | ", $0}')
+  echo "::warning::HOST_DMESG: ${HOST_DMESG:-NONE}"
+
+  ADB_POST=$(tail -n 5 inst_status.txt | awk '{printf "%s | ", $0}')
+  echo "::warning::ADB_POST: SHOTS=$SHOTS || ${ADB_POST:-EMPTY}"
+
   exit "$EC"
 fi
 

@@ -93,6 +93,7 @@ class PixScreenshotTest {
             val st = composeRule.activity.pixViewModel.uiState.value
             st.hasPlayedLaunchFlash && st.recipeThumbnails.isNotEmpty()
         }
+        Log.i("PIX_SHOT", "READY step1 thumbs=${composeRule.activity.pixViewModel.uiState.value.recipeThumbnails.size}")
         Thread.sleep(600)
         // 1) Home screen after flash settled + COLEÇÃO card + cafe-rendered RECEITAS RÁPIDAS
         saveScreenshot("01_home_recipes_cafe.png")
@@ -122,6 +123,7 @@ class PixScreenshotTest {
                 st.filterThumbnails.size >= 29 &&
                 !st.isRenderingThumbnails
         }
+        Log.i("PIX_SHOT", "READY step3 thumbs=${composeRule.activity.pixViewModel.uiState.value.filterThumbnails.size}")
         composeRule.onNodeWithText("iPhone").performClick()
         Thread.sleep(800)
         saveScreenshot("03_editor_filter_categories.png")
@@ -135,6 +137,7 @@ class PixScreenshotTest {
             val st = composeRule.activity.pixViewModel.uiState.value
             st.filterThumbnails.containsKey("sepia_classico") && !st.isRenderingThumbnails
         }
+        Log.i("PIX_SHOT", "READY step4 thumbs=${composeRule.activity.pixViewModel.uiState.value.filterThumbnails.size}")
         composeRule.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("SÉPIA"))
         composeRule.onNodeWithText("SÉPIA").performClick()
         composeRule.onNodeWithText("Sépia Clássico").performClick()
@@ -169,6 +172,7 @@ class PixScreenshotTest {
             val st = composeRule.activity.pixViewModel.uiState.value
             st.recipeThumbnails.size >= 4 && !st.isRenderingThumbnails
         }
+        Log.i("PIX_SHOT", "READY step6 recipes=${composeRule.activity.pixViewModel.uiState.value.recipeThumbnails.size}")
         Thread.sleep(700)
         saveScreenshot("06_editor_recipes_folders.png")
 
