@@ -43,6 +43,7 @@ import com.pix.studio.ui.theme.PixTheme
 class MainActivity : ComponentActivity() {
 
     private val viewModel: PixViewModel by viewModels()
+    internal val pixViewModel: PixViewModel get() = viewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -579,6 +579,76 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun loadBitmapForTesting(bitmap: Bitmap) {
+        undoStack.clear()
+        redoStack.clear()
+        lastCommittedState = EditState.DEFAULT
+        _uiState.update {
+            it.copy(
+                sourceBitmap = bitmap,
+                previewBitmap = bitmap,
+                editState = EditState.DEFAULT,
+                filterThumbnails = emptyMap(),
+                canUndo = false,
+                canRedo = false,
+                isLoadingImage = false,
+                destination = PixDestination.EDITOR
+            )
+        }
+        scheduleRender(immediate = true)
+        generateFilterThumbnails(bitmap)
+    }
+
+    internal fun loadCollageForTesting(bitmaps: List<Bitmap>) {
+        if (bitmaps.isEmpty()) return
+        val items = mutableListOf<CollageItem>()
+        items.add(
+            CollageItem(
+                id = "test_real_classic",
+                bitmap = bitmaps[0],
+                x = 0.36f,
+                y = 0.37f,
+                scale = 0.62f,
+                rotationDeg = -5.2f,
+                zIndex = 0,
+                frameStyle = FrameStyle.REAL_POLAROID_CLASSIC,
+                showShadow = true
+            )
+        )
+        if (bitmaps.size >= 2) {
+            items.add(
+                CollageItem(
+                    id = "test_flat_rose",
+                    bitmap = bitmaps[1],
+                    x = 0.66f,
+                    y = 0.64f,
+                    scale = 0.56f,
+                    rotationDeg = 4.6f,
+                    zIndex = 1,
+                    frameStyle = FrameStyle.FLAT_POLAROID_MINI,
+                    borderColorArgb = 0xFFC8A5A1.toInt(),
+                    caption = "28.12.26 ♡",
+                    captionFont = CaptionFontStyle.SERIF_ITALIC,
+                    showShadow = true
+                )
+            )
+        }
+        val palette = ColorPaletteExtractor.extractPalette(bitmaps)
+        _uiState.update {
+            it.copy(
+                collageState = CollageState(
+                    aspect = CollageAspect.PORTRAIT_4_5,
+                    layoutMode = CollageLayoutMode.FREEFORM,
+                    backgroundColorArgb = 0xFF141418.toInt(),
+                    items = items,
+                    selectedItemId = items.last().id
+                ),
+                extractedColors = palette,
+                destination = PixDestination.COLLAGE
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         gpuEngine.release()

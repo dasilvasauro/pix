@@ -9,6 +9,10 @@ EC=$?
 echo "GRADLE_EXIT=$EC" >> inst_status.txt
 cat inst.log
 
+mkdir -p preview_shots
+adb pull /sdcard/Android/data/com.pix.studio.debug/files/screenshots/. preview_shots/ >> inst_status.txt 2>&1 || true
+ls -la preview_shots/ >> inst_status.txt 2>&1 || true
+
 if [ "$EC" -ne 0 ]; then
   grep -E "^e: |FAILED|AssertionError|Exception|Error:|What went wrong" inst.log | head -n 20 | while IFS= read -r line; do
     echo "::error::$line"
@@ -25,7 +29,8 @@ if [ "$EC" -ne 0 ]; then
 fi
 
 if [ -d "app/build/outputs/androidTest-results/connected" ]; then
-  TOTAL=$(grep -oE 'tests="[0-9]+"' app/build/outputs/androidTest-results/connected/*.xml 2>/dev/null | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
-  FAILS=$(grep -oE 'failures="[0-9]+"' app/build/outputs/androidTest-results/connected/*.xml 2>/dev/null | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
-  echo "::notice::Android Emulator Tests Passed: $TOTAL total, $FAILS failures"
+  TOTAL=$(find app/build/outputs/androidTest-results/connected -name "*.xml" -exec grep -oE 'tests="[0-9]+"' {} + 2>/dev/null | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
+  FAILS=$(find app/build/outputs/androidTest-results/connected -name "*.xml" -exec grep -oE 'failures="[0-9]+"' {} + 2>/dev/null | grep -oE '[0-9]+' | awk '{s+=$1} END {print s+0}')
+  SHOTS=$(ls -1 preview_shots/*.png 2>/dev/null | wc -l)
+  echo "::notice::Android Emulator Tests Passed: $TOTAL total, $FAILS failures, $SHOTS screenshots captured"
 fi
