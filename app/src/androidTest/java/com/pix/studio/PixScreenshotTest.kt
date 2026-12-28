@@ -1,7 +1,11 @@
 package com.pix.studio
 
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,8 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class PixScreenshotTest {
@@ -36,13 +39,34 @@ class PixScreenshotTest {
         val bmp = instrumentation.uiAutomation.takeScreenshot()
             ?: error("uiAutomation.takeScreenshot() returned null for $filename")
         val targetCtx = instrumentation.targetContext
-        val dir = File(targetCtx.getExternalFilesDir("screenshots") ?: targetCtx.filesDir, "").apply { mkdirs() }
-        val file = File(dir, filename)
-        FileOutputStream(file).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+
+        // Write to MediaStore Downloads so screenshots survive connectedDebugAndroidTest APK uninstall
+        val resolver = targetCtx.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/pix_shots")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("Failed to create MediaStore entry for $filename")
+        var byteCount = 0L
+        resolver.openOutputStream(uri)?.use { out ->
+            val buf = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 95, buf)
+            val bytes = buf.toByteArray()
+            out.write(bytes)
+            byteCount = bytes.size.toLong()
+        } ?: error("Failed to open OutputStream for $filename")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
         }
         bmp.recycle()
-        assertTrue("Screenshot $filename must exist and be non-empty", file.exists() && file.length() > 10_000L)
+        assertTrue("Screenshot $filename must be non-empty ($byteCount bytes)", byteCount > 10_000L)
     }
 
     @Test

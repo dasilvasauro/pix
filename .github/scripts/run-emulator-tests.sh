@@ -10,7 +10,8 @@ echo "GRADLE_EXIT=$EC" >> inst_status.txt
 cat inst.log
 
 mkdir -p preview_shots
-adb pull /sdcard/Android/data/com.pix.studio.debug/files/screenshots/. preview_shots/ >> inst_status.txt 2>&1 || true
+adb pull /sdcard/Download/pix_shots/. preview_shots/ >> inst_status.txt 2>&1 || true
+adb shell ls -la /sdcard/Download/pix_shots/ >> inst_status.txt 2>&1 || true
 ls -la preview_shots/ >> inst_status.txt 2>&1 || true
 
 if [ "$EC" -ne 0 ]; then
