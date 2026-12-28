@@ -289,7 +289,7 @@ fun EditorScreen(
                     }
 
                     // "ORIGINAL" indicator badge on long press
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showOriginal,
                         enter = fadeIn(tween(120)),
                         exit = fadeOut(tween(120)),

@@ -38,7 +38,14 @@ jobs:
           gradle-version: '8.9'
 
       - name: Run Unit Tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          gradle testDebugUnitTest --no-daemon --stacktrace --console=plain > /tmp/unit.log 2>&1
+          EC=$?
+          cat /tmp/unit.log
+          if [ $EC -ne 0 ]; then
+            grep -E "^e: |FAILED|Exception|Error:" /tmp/unit.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $EC
+          fi
 
       - name: Upload Unit Test Report
         if: always()
@@ -84,7 +91,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Run Instrumented Tests on Android 14 Emulator
-        uses: reactivecircus/android-emulator-runner@v3
+        uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
@@ -93,7 +100,14 @@ jobs:
           gpu: swiftshader_indirect
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle connectedDebugAndroidTest --no-daemon --stacktrace
+          script: |
+            gradle connectedDebugAndroidTest --no-daemon --stacktrace --console=plain > /tmp/inst.log 2>&1
+            EC=$?
+            cat /tmp/inst.log
+            if [ $EC -ne 0 ]; then
+              grep -E "^e: |FAILED|AssertionError|Exception|Error:" /tmp/inst.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+              exit $EC
+            fi
 
       - name: Upload Android Test Report
         if: always()
