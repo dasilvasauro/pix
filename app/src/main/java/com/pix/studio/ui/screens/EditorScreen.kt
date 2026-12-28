@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,8 +34,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -54,10 +51,9 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -71,16 +67,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.PixUiState
@@ -95,8 +90,8 @@ import com.pix.studio.model.HslChannel
 import com.pix.studio.model.Recipe
 import com.pix.studio.ui.components.AnalogDialSlider
 import com.pix.studio.ui.components.StudioToggleChip
+import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
-import com.pix.studio.ui.theme.PixRadii
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -109,9 +104,9 @@ private enum class EditorTab(val label: String, val icon: ImageVector) {
 }
 
 private enum class OpticsSubTab(val label: String) {
-    BOKEH("Bokeh Natural"),
+    BOKEH("Bokeh"),
     FISHEYE("Fisheye"),
-    CROP("Recorte & Girar")
+    CROP("Recorte")
 }
 
 @Composable
@@ -122,7 +117,6 @@ fun EditorScreen(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onReset: () -> Unit,
-    onToggleSound: () -> Unit,
     onExport: (Boolean) -> Unit,
     onSendToCollage: () -> Unit,
     onUpdateEdit: ((EditState) -> EditState, Boolean) -> Unit,
@@ -135,8 +129,8 @@ fun EditorScreen(
 ) {
     var activeTab by remember { mutableStateOf(EditorTab.FILTERS) }
     var selectedAdjustTool by remember { mutableStateOf(AdjustTool.EXPOSURE) }
-    var selectedHslBand by remember { mutableIntStateOf(1) } // Orange / Skin default
-    var selectedHslAxis by remember { mutableIntStateOf(0) } // 0=Hue, 1=Sat, 2=Lum
+    var selectedHslBand by remember { mutableIntStateOf(1) }
+    var selectedHslAxis by remember { mutableIntStateOf(0) }
     var opticsSubTab by remember { mutableStateOf(OpticsSubTab.BOKEH) }
     var showOriginal by remember { mutableStateOf(false) }
     var showFilterIntensity by remember { mutableStateOf(false) }
@@ -148,32 +142,32 @@ fun EditorScreen(
             .fillMaxSize()
             .background(PixColors.Void)
     ) {
-        // --- Top One UI 9 Floating Utility Bar ---
+        // --- Top Straight-Line AMOLED Utility Bar ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TopIconPill(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") { onBack() }
-                TopIconPill(
+                TopSquareButton(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") { onBack() }
+                TopSquareButton(
                     icon = Icons.AutoMirrored.Rounded.Undo,
                     desc = "Desfazer",
                     enabled = uiState.canUndo
                 ) { onUndo() }
-                TopIconPill(
+                TopSquareButton(
                     icon = Icons.AutoMirrored.Rounded.Redo,
                     desc = "Refazer",
                     enabled = uiState.canRedo
                 ) { onRedo() }
                 if (!uiState.editState.isDefault()) {
-                    TopIconPill(Icons.Rounded.Refresh, "Restaurar") { onReset() }
+                    TopSquareButton(Icons.Rounded.Refresh, "Restaurar") { onReset() }
                 }
             }
 
@@ -181,56 +175,51 @@ fun EditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                TopIconPill(
-                    icon = if (uiState.soundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    desc = "Som ASMR",
-                    tint = if (uiState.soundEnabled) PixColors.Champagne else PixColors.TextTertiary
-                ) { onToggleSound() }
-                TopIconPill(Icons.Rounded.GridView, "Enviar para Polaroid") { onSendToCollage() }
+                TopSquareButton(Icons.Rounded.GridView, "Enviar para Polaroid") { onSendToCollage() }
 
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(PixColors.Pearl)
+                        .height(34.dp)
+                        .background(Color.White, RectangleShape)
                         .clickable(enabled = !uiState.isExporting) { onExport(false) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (uiState.isExporting) {
                         CircularProgressIndicator(
                             color = PixColors.Void,
-                            strokeWidth = 2.dp,
+                            strokeWidth = 1.8.dp,
                             modifier = Modifier.size(14.dp)
                         )
                     } else {
                         Text(
-                            text = "Salvar",
+                            text = "SALVAR",
                             color = PixColors.Void,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontFamily = MichromaFont,
+                            fontSize = 9.sp,
+                            letterSpacing = 1.sp
                         )
                     }
                 }
             }
         }
 
-        // --- Upper Viewing Canvas (press & hold to compare Original, tap to focus Bokeh) ---
+        // --- Sharp VSCO Photo Canvas ---
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             val activeBmp = if (showOriginal) uiState.sourceBitmap else (uiState.previewBitmap ?: uiState.sourceBitmap)
             if (uiState.isLoadingImage) {
-                CircularProgressIndicator(color = PixColors.Champagne, strokeWidth = 2.dp)
+                CircularProgressIndicator(color = Color.White, strokeWidth = 1.5.dp)
             } else if (activeBmp != null) {
                 val bmpAspect = (activeBmp.width.toFloat() / activeBmp.height.coerceAtLeast(1)).coerceIn(0.35f, 3.0f)
                 Box(
                     modifier = Modifier
                         .aspectRatio(bmpAspect, matchHeightConstraintsFirst = true)
-                        .clip(RoundedCornerShape(16.dp))
                         .pointerInput(uiState.editState.bokehMode) {
                             detectTapGestures(
                                 onPress = {
@@ -264,7 +253,6 @@ fun EditorScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Interactive Focus Reticle when in Radial / Tilt-Shift Bokeh
                     if (activeTab == EditorTab.OPTICS &&
                         opticsSubTab == OpticsSubTab.BOKEH &&
                         uiState.editState.bokehMode != BokehMode.OFF &&
@@ -275,41 +263,39 @@ fun EditorScreen(
                             val fy = uiState.editState.bokehFocusY * size.height
                             val rad = uiState.editState.bokehFocusRadius * size.minDimension * 0.8f
                             drawCircle(
-                                color = PixColors.Champagne.copy(alpha = 0.85f),
+                                color = Color.White.copy(alpha = 0.85f),
                                 radius = rad,
                                 center = Offset(fx, fy),
-                                style = Stroke(width = 1.5.dp.toPx())
+                                style = Stroke(width = 1.dp.toPx())
                             )
-                            drawCircle(
-                                color = PixColors.Champagne,
-                                radius = 4.dp.toPx(),
-                                center = Offset(fx, fy)
+                            drawRect(
+                                color = Color.White,
+                                topLeft = Offset(fx - 3.dp.toPx(), fy - 3.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size(6.dp.toPx(), 6.dp.toPx())
                             )
                         }
                     }
 
-                    // "ORIGINAL" indicator badge on long press
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showOriginal,
-                        enter = fadeIn(tween(120)),
-                        exit = fadeOut(tween(120)),
+                        enter = fadeIn(tween(100)),
+                        exit = fadeOut(tween(100)),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 12.dp)
+                            .padding(top = 10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(PixColors.Void.copy(alpha = 0.78f))
-                                .border(0.75.dp, PixColors.Hairline, CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .background(PixColors.Void, RectangleShape)
+                                .border(0.75.dp, Color.White, RectangleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "ORIGINAL",
-                                color = PixColors.Champagne,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.4.sp
+                                color = Color.White,
+                                fontFamily = MichromaFont,
+                                fontSize = 8.sp,
+                                letterSpacing = 1.2.sp
                             )
                         }
                     }
@@ -317,39 +303,24 @@ fun EditorScreen(
             }
         }
 
-        // --- Lower One UI 9 Floating Glass Dock ---
+        // --- Straight-Line AMOLED Control Dock ---
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = PixRadii.Dock, topEnd = PixRadii.Dock))
-                .background(PixColors.Dock)
-                .border(
-                    width = 0.75.dp,
-                    color = PixColors.HairlineSubtle,
-                    shape = RoundedCornerShape(topStart = PixRadii.Dock, topEnd = PixRadii.Dock)
-                )
+                .background(PixColors.Void)
                 .navigationBarsPadding()
-                .padding(top = 12.dp, bottom = 6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(PixColors.Hairline)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(198.dp)
-                    .padding(horizontal = 16.dp)
+                    .height(190.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 AnimatedContent(
                     targetState = activeTab,
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
                     label = "editorTabContent"
                 ) { tab ->
                     when (tab) {
@@ -439,43 +410,47 @@ fun EditorScreen(
                 }
             }
 
-            // Bottom 5-tab One UI 9 Navigation Bar
+            HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
+
+            // Shadowless monochrome bottom 5-tab bar:
+            // active = pure white, inactive = dim gray, zero background box or shadow!
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .background(PixColors.Void)
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 EditorTab.entries.forEach { tab ->
                     val selected = activeTab == tab
                     val tint by animateColorAsState(
-                        targetValue = if (selected) PixColors.Champagne else PixColors.TextTertiary,
+                        targetValue = if (selected) PixColors.TextPrimary else PixColors.TextTertiary,
                         label = "tabTint"
                     )
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) PixColors.ChampagneSoft else Color.Transparent)
                             .clickable {
                                 activeTab = tab
                                 feedback.playUiPop()
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             tint = tint,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = tab.label,
+                            text = tab.label.uppercase(),
                             color = tint,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            fontFamily = MichromaFont,
+                            fontSize = 7.sp,
+                            letterSpacing = 0.5.sp,
+                            maxLines = 1
                         )
                     }
                 }
@@ -505,7 +480,7 @@ fun EditorScreen(
 }
 
 @Composable
-private fun TopIconPill(
+private fun TopSquareButton(
     icon: ImageVector,
     desc: String,
     enabled: Boolean = true,
@@ -514,18 +489,21 @@ private fun TopIconPill(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(PixColors.Card.copy(alpha = if (enabled) 0.92f else 0.4f))
-            .border(0.75.dp, PixColors.HairlineSubtle, CircleShape)
+            .size(34.dp)
+            .background(PixColors.Void, RectangleShape)
+            .border(
+                width = 0.75.dp,
+                color = if (enabled) PixColors.Hairline else PixColors.HairlineSubtle,
+                shape = RectangleShape
+            )
             .clickable(enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = desc,
-            tint = if (enabled) tint else PixColors.TextTertiary.copy(alpha = 0.5f),
-            modifier = Modifier.size(18.dp)
+            tint = if (enabled) tint else PixColors.TextTertiary.copy(alpha = 0.45f),
+            modifier = Modifier.size(17.dp)
         )
     }
 }
@@ -545,10 +523,7 @@ private fun FiltersPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
-        ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(CameraFilters.ALL, key = { it.id }) { preset ->
                 val selected = editState.filterId == preset.id
                 val thumb = thumbnails[preset.id]
@@ -561,12 +536,11 @@ private fun FiltersPanel(
                     Box(
                         modifier = Modifier
                             .size(72.dp)
-                            .clip(RoundedCornerShape(PixRadii.Thumb))
-                            .background(PixColors.Card)
+                            .background(PixColors.Card, RectangleShape)
                             .border(
-                                width = if (selected) 2.dp else 0.75.dp,
-                                color = if (selected) PixColors.Champagne else PixColors.HairlineSubtle,
-                                shape = RoundedCornerShape(PixRadii.Thumb)
+                                width = if (selected) 1.5.dp else 0.75.dp,
+                                color = if (selected) Color.White else PixColors.HairlineSubtle,
+                                shape = RectangleShape
                             )
                     ) {
                         if (thumb != null) {
@@ -581,41 +555,24 @@ private fun FiltersPanel(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
-                                    .padding(4.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(PixColors.Void.copy(alpha = 0.78f))
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    .background(PixColors.Void.copy(alpha = 0.85f), RectangleShape)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = preset.badge,
-                                    color = PixColors.Champagne,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        if (selected && preset.id != "none") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(PixColors.Void.copy(alpha = 0.25f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = PixColors.Pearl,
-                                    modifier = Modifier.size(18.dp)
+                                    color = if (selected) Color.White else PixColors.TextSecondary,
+                                    fontFamily = MichromaFont,
+                                    fontSize = 6.sp
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = preset.name,
-                        color = if (selected) PixColors.Champagne else PixColors.TextSecondary,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) Color.White else PixColors.TextTertiary,
+                        fontFamily = MichromaFont,
+                        fontSize = 7.sp,
                         maxLines = 1
                     )
                 }
@@ -624,7 +581,7 @@ private fun FiltersPanel(
 
         if (showIntensity && activePreset.id != "none") {
             AnalogDialSlider(
-                label = "Intensidade · ${activePreset.name}",
+                label = activePreset.name,
                 value = editState.filterStrength,
                 min = 0f,
                 max = 1f,
@@ -637,19 +594,20 @@ private fun FiltersPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(PixColors.Card.copy(alpha = 0.55f))
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                    .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (activePreset.id == "none") {
-                        "Toque em \"iPhone\" ou outro filme · Toque novamente para intensidade"
+                        "TOQUE EM UM FILTRO · TOQUE NOVAMENTE PARA INTENSIDADE"
                     } else {
-                        "${activePreset.name} · ${activePreset.subtitle} (toque de novo para ajustar)"
+                        "${activePreset.name.uppercase()} · ${activePreset.subtitle.uppercase()}"
                     },
-                    color = PixColors.TextSecondary,
-                    fontSize = 11.sp
+                    color = PixColors.TextTertiary,
+                    fontFamily = MichromaFont,
+                    fontSize = 7.sp,
+                    maxLines = 1
                 )
             }
         }
@@ -671,16 +629,14 @@ private fun AdjustPanel(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             item {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PixColors.ChampagneSoft)
-                        .border(0.75.dp, PixColors.Champagne.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .background(PixColors.Void, RectangleShape)
+                        .border(0.75.dp, PixColors.PetrolAccent, RectangleShape)
                         .clickable { onAutoEnhance() }
                         .padding(horizontal = 12.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center
@@ -692,14 +648,14 @@ private fun AdjustPanel(
                         Icon(
                             imageVector = Icons.Rounded.AutoFixHigh,
                             contentDescription = "Auto",
-                            tint = PixColors.Champagne,
-                            modifier = Modifier.size(14.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Auto",
-                            color = PixColors.Champagne,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            text = "AUTO",
+                            color = Color.White,
+                            fontFamily = MichromaFont,
+                            fontSize = 8.sp
                         )
                     }
                 }
@@ -709,29 +665,29 @@ private fun AdjustPanel(
                 val modified = abs(tool.get(editState) - tool.defaultValue) > 0.005f
                 Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) PixColors.ChampagneSoft else PixColors.Card.copy(alpha = 0.72f))
+                        .background(PixColors.Void, RectangleShape)
                         .border(
-                            0.75.dp,
-                            if (selected) PixColors.Champagne else PixColors.HairlineSubtle,
-                            RoundedCornerShape(14.dp)
+                            width = if (selected) 1.dp else 0.75.dp,
+                            color = if (selected) Color.White else PixColors.HairlineSubtle,
+                            shape = RectangleShape
                         )
                         .clickable { onSelectTool(tool) }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = tool.label,
-                        color = if (selected) PixColors.Champagne else PixColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        text = tool.label.uppercase(),
+                        color = if (selected) Color.White else PixColors.TextTertiary,
+                        fontFamily = MichromaFont,
+                        fontSize = 8.sp,
+                        maxLines = 1
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(if (modified) PixColors.Champagne else Color.Transparent)
+                            .width(12.dp)
+                            .height(1.5.dp)
+                            .background(if (modified) Color.White else Color.Transparent)
                     )
                 }
             }
@@ -783,21 +739,20 @@ private fun HslPanel(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(if (selected) 32.dp else 26.dp)
-                            .clip(CircleShape)
-                            .background(Color(hex))
+                            .size(if (selected) 28.dp else 22.dp)
+                            .background(Color(hex), RectangleShape)
                             .border(
-                                width = if (selected) 2.2.dp else 0.75.dp,
-                                color = if (selected) PixColors.Pearl else PixColors.Hairline,
-                                shape = CircleShape
+                                width = if (selected) 1.5.dp else 0.5.dp,
+                                color = if (selected) Color.White else PixColors.Hairline,
+                                shape = RectangleShape
                             )
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Box(
                         modifier = Modifier
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(if (modified) PixColors.Champagne else Color.Transparent)
+                            .width(12.dp)
+                            .height(1.5.dp)
+                            .background(if (modified) Color.White else Color.Transparent)
                     )
                 }
             }
@@ -805,9 +760,9 @@ private fun HslPanel(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Matiz", "Saturação", "Luminância").forEachIndexed { idx, name ->
+            listOf("Matiz", "Sat", "Lum").forEachIndexed { idx, name ->
                 StudioToggleChip(
                     label = name,
                     active = selectedAxis == idx,
@@ -819,8 +774,8 @@ private fun HslPanel(
 
         val (axisLabel, axisVal) = when (selectedAxis) {
             0 -> "${HslBand.NAMES[selectedBand]} · Matiz" to ch.hue
-            1 -> "${HslBand.NAMES[selectedBand]} · Saturação" to ch.saturation
-            else -> "${HslBand.NAMES[selectedBand]} · Luminância" to ch.luminance
+            1 -> "${HslBand.NAMES[selectedBand]} · Sat" to ch.saturation
+            else -> "${HslBand.NAMES[selectedBand]} · Lum" to ch.luminance
         }
         AnalogDialSlider(
             label = axisLabel,
@@ -858,7 +813,7 @@ private fun OpticsPanel(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             OpticsSubTab.entries.forEach { t ->
                 StudioToggleChip(
@@ -874,11 +829,11 @@ private fun OpticsPanel(
             OpticsSubTab.BOKEH -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     BokehMode.entries.forEach { mode ->
                         StudioToggleChip(
-                            label = mode.label,
+                            label = if (mode == BokehMode.OFF) "Off" else mode.label,
                             active = editState.bokehMode == mode,
                             onClick = {
                                 feedback.playPolaroidSnap()
@@ -894,7 +849,7 @@ private fun OpticsPanel(
                     }
                 }
                 AnalogDialSlider(
-                    label = "Abertura (Bokeh Natural)",
+                    label = "Abertura",
                     value = editState.bokehStrength,
                     min = 0f,
                     max = 1f,
@@ -914,10 +869,10 @@ private fun OpticsPanel(
             OpticsSubTab.FISHEYE -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     StudioToggleChip(
-                        label = "Tela Cheia",
+                        label = "Cheia",
                         active = !editState.fisheyeCircular,
                         onClick = {
                             feedback.playPolaroidSnap()
@@ -926,7 +881,7 @@ private fun OpticsPanel(
                         modifier = Modifier.weight(1f)
                     )
                     StudioToggleChip(
-                        label = "Olho de Peixe Circular",
+                        label = "Circular",
                         active = editState.fisheyeCircular,
                         onClick = {
                             feedback.playPolaroidSnap()
@@ -941,7 +896,7 @@ private fun OpticsPanel(
                     )
                 }
                 AnalogDialSlider(
-                    label = "Distorção Fisheye",
+                    label = "Distorção",
                     value = editState.fisheyeStrength,
                     min = 0f,
                     max = 1f,
@@ -954,17 +909,17 @@ private fun OpticsPanel(
 
             OpticsSubTab.CROP -> {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     item {
-                        TopIconPill(Icons.Rounded.Rotate90DegreesCw, "Girar 90°") {
+                        TopSquareButton(Icons.Rounded.Rotate90DegreesCw, "Girar 90°") {
                             feedback.playPolaroidSnap()
                             onUpdateEdit({ it.copy(rotationQuarterTurns = (it.rotationQuarterTurns + 1) % 4) }, true)
                         }
                     }
                     item {
-                        TopIconPill(Icons.Rounded.Flip, "Espelhar") {
+                        TopSquareButton(Icons.Rounded.Flip, "Espelhar") {
                             feedback.playPolaroidSnap()
                             onUpdateEdit({ it.copy(flipHorizontal = !it.flipHorizontal) }, true)
                         }
@@ -981,7 +936,7 @@ private fun OpticsPanel(
                     }
                 }
                 AnalogDialSlider(
-                    label = "Endireitar Horizonte",
+                    label = "Horizonte",
                     value = editState.straightenDegrees,
                     min = -25f,
                     max = 25f,
@@ -1012,13 +967,12 @@ private fun RecipesPanel(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(PixColors.Champagne)
+                    .background(Color.White, RectangleShape)
                     .clickable {
                         feedback.playUiPop()
                         onOpenSaveDialog()
@@ -1030,16 +984,15 @@ private fun RecipesPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PixColors.Void, modifier = Modifier.size(16.dp))
-                    Text("Salvar Receita", color = PixColors.Void, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PixColors.Void, modifier = Modifier.size(14.dp))
+                    Text("SALVAR", color = PixColors.Void, fontFamily = MichromaFont, fontSize = 8.sp)
                 }
             }
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(PixColors.Card)
-                    .border(0.75.dp, PixColors.Hairline, RoundedCornerShape(14.dp))
+                    .background(PixColors.Void, RectangleShape)
+                    .border(0.75.dp, PixColors.Hairline, RectangleShape)
                     .clickable {
                         feedback.playUiPop()
                         onOpenImportDialog()
@@ -1047,24 +1000,20 @@ private fun RecipesPanel(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Importar", color = PixColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 8.sp)
             }
         }
 
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
-        ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(recipes, key = { it.id }) { recipe ->
                 val filterName = CameraFilters.findById(recipe.editState.filterId).name
                 Column(
                     modifier = Modifier
-                        .width(148.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(PixColors.Card)
-                        .border(0.75.dp, PixColors.HairlineSubtle, RoundedCornerShape(16.dp))
+                        .width(156.dp)
+                        .background(PixColors.Void, RectangleShape)
+                        .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
                         .clickable { onApply(recipe) }
-                        .padding(12.dp),
+                        .padding(10.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
@@ -1074,17 +1023,17 @@ private fun RecipesPanel(
                     ) {
                         Text(
                             text = recipe.tag.uppercase(),
-                            color = PixColors.Champagne,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold
+                            color = PixColors.PetrolAccent,
+                            fontFamily = MichromaFont,
+                            fontSize = 7.sp
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Copiar código",
                                 tint = PixColors.TextTertiary,
                                 modifier = Modifier
-                                    .size(15.dp)
+                                    .size(13.dp)
                                     .clickable {
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         cm.setPrimaryClip(ClipData.newPlainText("PIX Recipe", recipe.encodeToShareCode()))
@@ -1095,9 +1044,9 @@ private fun RecipesPanel(
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Remover",
-                                    tint = PixColors.Danger.copy(alpha = 0.85f),
+                                    tint = PixColors.Danger,
                                     modifier = Modifier
-                                        .size(15.dp)
+                                        .size(13.dp)
                                         .clickable { onDelete(recipe.id) }
                                 )
                             }
@@ -1107,14 +1056,15 @@ private fun RecipesPanel(
                     Text(
                         text = recipe.name,
                         color = PixColors.TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = MichromaFont,
+                        fontSize = 9.sp,
                         maxLines = 1
                     )
                     Text(
                         text = filterName,
                         color = PixColors.TextTertiary,
-                        fontSize = 10.sp,
+                        fontFamily = MichromaFont,
+                        fontSize = 8.sp,
                         maxLines = 1
                     )
                 }
@@ -1132,49 +1082,53 @@ private fun SaveRecipeDialog(
     var tag by remember { mutableStateOf("Autoral") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PixColors.Dock,
-        title = { Text("Nova Receita", color = PixColors.TextPrimary) },
+        shape = RectangleShape,
+        containerColor = PixColors.CardElevated,
+        title = { Text("NOVA RECEITA", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 12.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Salva filtro, ajustes finos, HSL, bokeh e fisheye para reutilizar em qualquer foto.",
+                    "Salva filtro, ajustes, HSL, bokeh e fisheye.",
                     color = PixColors.TextSecondary,
-                    fontSize = 12.sp
+                    fontFamily = MichromaFont,
+                    fontSize = 9.sp
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nome da receita") },
+                    label = { Text("Nome", fontFamily = MichromaFont, fontSize = 9.sp) },
                     singleLine = true,
+                    shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PixColors.Champagne,
-                        focusedLabelColor = PixColors.Champagne,
-                        focusedTextColor = PixColors.TextPrimary,
-                        unfocusedTextColor = PixColors.TextPrimary
+                        focusedBorderColor = Color.White,
+                        focusedLabelColor = Color.White,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
                     )
                 )
                 OutlinedTextField(
                     value = tag,
                     onValueChange = { tag = it },
-                    label = { Text("Estilo (ex: Retrato, Praia)") },
+                    label = { Text("Estilo", fontFamily = MichromaFont, fontSize = 9.sp) },
                     singleLine = true,
+                    shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PixColors.Champagne,
-                        focusedLabelColor = PixColors.Champagne,
-                        focusedTextColor = PixColors.TextPrimary,
-                        unfocusedTextColor = PixColors.TextPrimary
+                        focusedBorderColor = Color.White,
+                        focusedLabelColor = Color.White,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
                     )
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = { if (name.isNotBlank()) onSave(name, tag) }) {
-                Text("Salvar", color = PixColors.Champagne, fontWeight = FontWeight.SemiBold)
+                Text("SALVAR", color = Color.White, fontFamily = MichromaFont, fontSize = 10.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = PixColors.TextSecondary)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 10.sp)
             }
         }
     )
@@ -1189,8 +1143,9 @@ private fun ImportRecipeDialog(
     var error by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PixColors.Dock,
-        title = { Text("Importar Receita", color = PixColors.TextPrimary) },
+        shape = RectangleShape,
+        containerColor = PixColors.CardElevated,
+        title = { Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 12.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1199,28 +1154,29 @@ private fun ImportRecipeDialog(
                         code = it
                         error = false
                     },
-                    label = { Text("Cole o código PIX1:...") },
+                    label = { Text("Código PIX1:...", fontFamily = MichromaFont, fontSize = 9.sp) },
                     isError = error,
+                    shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PixColors.Champagne,
-                        focusedLabelColor = PixColors.Champagne,
-                        focusedTextColor = PixColors.TextPrimary,
-                        unfocusedTextColor = PixColors.TextPrimary
+                        focusedBorderColor = Color.White,
+                        focusedLabelColor = Color.White,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
                     )
                 )
                 if (error) {
-                    Text("Código inválido.", color = PixColors.Danger, fontSize = 11.sp)
+                    Text("Código inválido.", color = PixColors.Danger, fontFamily = MichromaFont, fontSize = 9.sp)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = { if (!onImport(code)) error = true }) {
-                Text("Importar", color = PixColors.Champagne, fontWeight = FontWeight.SemiBold)
+                Text("IMPORTAR", color = Color.White, fontFamily = MichromaFont, fontSize = 10.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancelar", color = PixColors.TextSecondary)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 10.sp)
             }
         }
     )

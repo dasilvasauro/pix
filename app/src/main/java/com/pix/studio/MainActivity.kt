@@ -24,19 +24,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.ui.screens.CollageScreen
 import com.pix.studio.ui.screens.EditorScreen
+import com.pix.studio.ui.screens.SettingsScreen
 import com.pix.studio.ui.screens.StudioHomeScreen
+import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 import com.pix.studio.ui.theme.PixTheme
 
@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(Color.BLACK),
+            navigationBarStyle = SystemBarStyle.dark(Color.BLACK)
         )
 
         setContent {
@@ -87,17 +87,16 @@ class MainActivity : ComponentActivity() {
                     AnimatedContent(
                         targetState = uiState.destination,
                         transitionSpec = {
-                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
                         },
                         label = "pixScreenNav"
                     ) { dest ->
                         when (dest) {
                             PixDestination.HOME -> StudioHomeScreen(
-                                soundEnabled = uiState.soundEnabled,
                                 recipes = uiState.recipes,
                                 hasActivePhoto = uiState.sourceBitmap != null,
                                 hasCollageItems = uiState.collageState.items.isNotEmpty(),
-                                onToggleSound = viewModel::toggleSound,
+                                onOpenSettings = { viewModel.navigate(PixDestination.SETTINGS) },
                                 onPickPhoto = launchSinglePhoto,
                                 onResumeEditor = { viewModel.navigate(PixDestination.EDITOR) },
                                 onPickCollagePhotos = launchMultiPhoto,
@@ -108,6 +107,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
 
+                            PixDestination.SETTINGS -> SettingsScreen(
+                                soundEnabled = uiState.soundEnabled,
+                                hapticsEnabled = uiState.hapticsEnabled,
+                                onToggleSound = viewModel::toggleSound,
+                                onToggleHaptics = viewModel::toggleHaptics,
+                                onBack = { viewModel.navigate(PixDestination.HOME) }
+                            )
+
                             PixDestination.EDITOR -> EditorScreen(
                                 uiState = uiState,
                                 feedback = viewModel.feedback,
@@ -115,7 +122,6 @@ class MainActivity : ComponentActivity() {
                                 onUndo = viewModel::undo,
                                 onRedo = viewModel::redo,
                                 onReset = viewModel::resetEdits,
-                                onToggleSound = viewModel::toggleSound,
                                 onExport = viewModel::exportEditedPhoto,
                                 onSendToCollage = viewModel::sendEditedPhotoToCollage,
                                 onUpdateEdit = viewModel::updateEditState,
@@ -150,28 +156,28 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Subtle One UI 9 floating feedback toast pill
+                    // Minimal straight-line AMOLED toast
                     AnimatedVisibility(
                         visible = uiState.statusMessage != null,
-                        enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
-                        exit = fadeOut(tween(200)) + slideOutVertically { it / 2 },
+                        enter = fadeIn(tween(150)) + slideInVertically { it / 2 },
+                        exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 92.dp)
+                            .padding(bottom = 86.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(PixColors.CardElevated.copy(alpha = 0.96f))
-                                .border(0.75.dp, PixColors.Champagne.copy(alpha = 0.4f), CircleShape)
-                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                                .background(PixColors.Void, RectangleShape)
+                                .border(0.75.dp, PixColors.TextPrimary, RectangleShape)
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                text = uiState.statusMessage.orEmpty(),
+                                text = uiState.statusMessage.orEmpty().uppercase(),
                                 color = PixColors.TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontFamily = MichromaFont,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.8.sp
                             )
                         }
                     }

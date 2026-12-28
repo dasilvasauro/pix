@@ -34,7 +34,8 @@ import java.util.UUID
 enum class PixDestination {
     HOME,
     EDITOR,
-    COLLAGE
+    COLLAGE,
+    SETTINGS
 }
 
 data class PixUiState(
@@ -94,7 +95,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         feedback.soundEnabled = next
         _uiState.update { it.copy(soundEnabled = next) }
         if (next) feedback.playUiPop()
-        showMessage(if (next) "Som ASMR ativado" else "Som ASMR silenciado")
+        showMessage(if (next) "Sons ativados" else "Sons desativados")
     }
 
     fun toggleHaptics() {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pix_bg_dark">#08080A</color>
-    <color name="pix_surface">#131317</color>
-    <color name="pix_accent_champagne">#D8C7B0</color>
-    <color name="ic_launcher_background">#1E4FD6</color>
+    <color name="pix_bg_dark">#000000</color>
+    <color name="pix_surface">#000000</color>
+    <color name="pix_accent_champagne">#1A6B7D</color>
+    <color name="ic_launcher_background">#0F4C5C</color>
 </resources>

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,8 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -43,6 +40,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,13 +52,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.collage.CollageRenderer
@@ -74,11 +71,12 @@ import com.pix.studio.model.FrameStyle
 import com.pix.studio.model.StudioPalette
 import com.pix.studio.ui.components.StudioColorEditor
 import com.pix.studio.ui.components.StudioToggleChip
+import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
-import com.pix.studio.ui.theme.PixRadii
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -120,26 +118,26 @@ fun CollageScreen(
             .fillMaxSize()
             .background(PixColors.Void)
     ) {
-        // --- Top Bar ---
+        // --- Top Straight-Line Bar ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                SmallCircleIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", onBack)
-                SmallCircleIcon(Icons.Rounded.AddPhotoAlternate, "Adicionar fotos", onAddPhotos)
+                SmallSquareIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", onBack)
+                SmallSquareIcon(Icons.Rounded.AddPhotoAlternate, "Adicionar fotos", onAddPhotos)
                 if (selectedItem != null) {
-                    SmallCircleIcon(
+                    SmallSquareIcon(
                         icon = Icons.Rounded.DeleteOutline,
                         desc = "Remover foto",
-                        tint = PixColors.Danger.copy(alpha = 0.9f),
+                        tint = PixColors.Danger,
                         onClick = onRemoveSelected
                     )
                 }
@@ -147,72 +145,71 @@ fun CollageScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Aspect ratio quick cycle pill
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(PixColors.Card)
-                        .border(0.75.dp, PixColors.Hairline, CircleShape)
+                        .height(34.dp)
+                        .background(PixColors.Void, RectangleShape)
+                        .border(0.75.dp, PixColors.Hairline, RectangleShape)
                         .clickable {
                             val list = CollageAspect.entries
                             val next = list[(list.indexOf(collageState.aspect) + 1) % list.size]
                             onSetAspect(next)
                         }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = collageState.aspect.label,
                         color = PixColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontFamily = MichromaFont,
+                        fontSize = 9.sp
                     )
                 }
 
-                // Export Pill
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (collageState.items.isNotEmpty()) PixColors.Pearl else PixColors.Card)
+                        .height(34.dp)
+                        .background(if (collageState.items.isNotEmpty()) Color.White else PixColors.Card, RectangleShape)
                         .clickable(enabled = collageState.items.isNotEmpty() && !isExporting) { onExport(false) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isExporting) {
                         CircularProgressIndicator(
                             color = PixColors.Void,
-                            strokeWidth = 2.dp,
+                            strokeWidth = 1.8.dp,
                             modifier = Modifier.size(14.dp)
                         )
                     } else {
                         Text(
-                            text = "Exportar",
+                            text = "EXPORTAR",
                             color = if (collageState.items.isNotEmpty()) PixColors.Void else PixColors.TextTertiary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontFamily = MichromaFont,
+                            fontSize = 8.sp,
+                            letterSpacing = 0.8.sp
                         )
                     }
                 }
             }
         }
 
-        // --- Interactive Polaroid Canvas ---
+        // --- Sharp Polaroid Canvas ---
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             if (collageState.items.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(260.dp)
-                        .clip(RoundedCornerShape(PixRadii.Dock))
-                        .background(PixColors.Dock)
-                        .border(1.dp, PixColors.Hairline, RoundedCornerShape(PixRadii.Dock))
+                        .height(240.dp)
+                        .background(PixColors.Void, RectangleShape)
+                        .border(0.75.dp, PixColors.Hairline, RectangleShape)
                         .clickable { onAddPhotos() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -220,21 +217,23 @@ fun CollageScreen(
                         Icon(
                             Icons.Rounded.AddPhotoAlternate,
                             contentDescription = null,
-                            tint = PixColors.Champagne,
-                            modifier = Modifier.size(40.dp)
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            "Adicionar fotos à colagem",
-                            color = PixColors.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
+                            "ADICIONAR FOTOS",
+                            color = Color.White,
+                            fontFamily = MichromaFont,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.2.sp
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            "Polaroids realistas, 2D coloridas e molduras 35mm",
+                            "Polaroids realistas, 2D e 35mm",
                             color = PixColors.TextSecondary,
-                            fontSize = 12.sp
+                            fontFamily = MichromaFont,
+                            fontSize = 8.sp
                         )
                     }
                 }
@@ -243,9 +242,8 @@ fun CollageScreen(
                 Box(
                     modifier = Modifier
                         .aspectRatio(collageState.aspect.ratio, matchHeightConstraintsFirst = true)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(collageState.backgroundColorArgb))
-                        .border(0.75.dp, PixColors.Hairline, RoundedCornerShape(14.dp))
+                        .background(Color(collageState.backgroundColorArgb), RectangleShape)
+                        .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
                         .pointerInput(sortedItems) {
                             detectTapGestures { tapOffset ->
                                 val cw = size.width.toFloat()
@@ -258,7 +256,7 @@ fun CollageScreen(
                                     val ly = (dx * sin(rad) + dy * cos(rad)).toFloat()
                                     val halfW = (cw * item.scale) / 2f
                                     val halfH = (cw * item.scale / item.frameStyle.cardAspect) / 2f
-                                    kotlin.math.abs(lx) <= halfW && kotlin.math.abs(ly) <= halfH
+                                    abs(lx) <= halfW && abs(ly) <= halfH
                                 }
                                 onSelectItem(hit?.id)
                                 if (hit != null) feedback.playPolaroidSnap()
@@ -292,35 +290,24 @@ fun CollageScreen(
             }
         }
 
-        // --- Lower One UI 9 Dock ---
+        // --- Straight-Line AMOLED Bottom Dock ---
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = PixRadii.Dock, topEnd = PixRadii.Dock))
-                .background(PixColors.Dock)
-                .border(0.75.dp, PixColors.HairlineSubtle, RoundedCornerShape(topStart = PixRadii.Dock, topEnd = PixRadii.Dock))
+                .background(PixColors.Void)
                 .navigationBarsPadding()
-                .padding(top = 12.dp, bottom = 6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(PixColors.Hairline)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(216.dp)
-                    .padding(horizontal = 16.dp)
+                    .height(252.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 AnimatedContent(
                     targetState = activeTab,
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                    transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
                     label = "collageTabContent"
                 ) { tab ->
                     when (tab) {
@@ -329,7 +316,7 @@ fun CollageScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(FrameCategory.entries) { cat ->
                                         StudioToggleChip(
                                             label = cat.label,
@@ -343,7 +330,7 @@ fun CollageScreen(
                                 }
 
                                 val styles = FrameStyle.entries.filter { it.category == activeFrameCategory }
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(styles) { style ->
                                         val isActive = selectedItem?.frameStyle == style
                                         FrameStylePreviewCard(
@@ -362,11 +349,11 @@ fun CollageScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (selectedItem != null && selectedItem.frameStyle.editableBorderColor) {
                                     StudioColorEditor(
-                                        title = "Cor da Borda (${selectedItem.frameStyle.label})",
+                                        title = "Borda · ${selectedItem.frameStyle.label}",
                                         selectedColorArgb = selectedItem.borderColorArgb,
                                         studioSwatches = StudioPalette.FRAME_SWATCHES,
                                         extractedColors = extractedColors,
@@ -377,14 +364,14 @@ fun CollageScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(PixColors.Card.copy(alpha = 0.65f))
-                                            .padding(12.dp)
+                                            .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
+                                            .padding(10.dp)
                                     ) {
                                         Text(
-                                            text = "Molduras realistas mantêm textura autêntica de papel. Selecione uma Polaroid 2D ou Moldura Clássica para personalizar a cor da borda!",
+                                            text = "Molduras realistas preservam a textura do papel. Use uma Polaroid 2D ou Clássica para editar a cor.",
                                             color = PixColors.TextSecondary,
-                                            fontSize = 11.sp
+                                            fontFamily = MichromaFont,
+                                            fontSize = 8.sp
                                         )
                                     }
                                 }
@@ -395,31 +382,30 @@ fun CollageScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "FUNDO DA COLAGEM",
+                                        text = "FUNDO",
                                         color = PixColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 1.2.sp
+                                        fontFamily = MichromaFont,
+                                        fontSize = 8.sp,
+                                        letterSpacing = 1.sp
                                     )
                                     StudioToggleChip(
-                                        label = if (selectedItem?.showShadow != false) "Sombra: On" else "Sombra: Off",
+                                        label = if (selectedItem?.showShadow != false) "Sombra ON" else "Sombra OFF",
                                         active = selectedItem?.showShadow != false,
                                         onClick = onToggleShadow
                                     )
                                 }
 
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(StudioPalette.CANVAS_BACKGROUNDS) { bgArgb ->
                                         val active = collageState.backgroundColorArgb == bgArgb
                                         Box(
                                             modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(bgArgb))
+                                                .size(24.dp)
+                                                .background(Color(bgArgb), RectangleShape)
                                                 .border(
-                                                    width = if (active) 2.2.dp else 0.8.dp,
-                                                    color = if (active) PixColors.Champagne else PixColors.Hairline,
-                                                    shape = CircleShape
+                                                    width = if (active) 1.5.dp else 0.75.dp,
+                                                    color = if (active) Color.White else PixColors.Hairline,
+                                                    shape = RectangleShape
                                                 )
                                                 .clickable { onSetBackgroundColor(bgArgb) }
                                         )
@@ -439,18 +425,19 @@ fun CollageScreen(
                                 OutlinedTextField(
                                     value = selectedItem?.caption ?: "",
                                     onValueChange = { onSetCaption(it, null) },
-                                    label = { Text("Legenda na borda da Polaroid") },
+                                    label = { Text("Legenda na borda", fontFamily = MichromaFont, fontSize = 9.sp) },
                                     singleLine = true,
                                     enabled = selectedItem != null,
+                                    shape = RectangleShape,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = PixColors.Champagne,
-                                        focusedLabelColor = PixColors.Champagne,
-                                        focusedTextColor = PixColors.TextPrimary,
-                                        unfocusedTextColor = PixColors.TextPrimary
+                                        focusedBorderColor = Color.White,
+                                        focusedLabelColor = Color.White,
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White
                                     )
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     item {
                                         StudioToggleChip(
                                             label = todayStamp,
@@ -483,11 +470,11 @@ fun CollageScreen(
                                 Text(
                                     text = "COMPOSIÇÃO",
                                     color = PixColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = MichromaFont,
+                                    fontSize = 8.sp,
                                     letterSpacing = 1.2.sp
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(CollageLayoutMode.entries) { mode ->
                                         StudioToggleChip(
                                             label = mode.label,
@@ -497,9 +484,10 @@ fun CollageScreen(
                                     }
                                 }
                                 Text(
-                                    text = "Dica: toque em uma foto para selecioná-la. Use 1 dedo para mover e 2 dedos para girar ou ampliar livremente.",
+                                    text = "Toque para selecionar · 1 dedo move · 2 dedos giram e ampliam.",
                                     color = PixColors.TextTertiary,
-                                    fontSize = 11.sp
+                                    fontFamily = MichromaFont,
+                                    fontSize = 8.sp
                                 )
                             }
                         }
@@ -507,37 +495,39 @@ fun CollageScreen(
                 }
             }
 
-            // Bottom navigation
+            HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
+
+            // Shadowless monochrome bottom 4-tab bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .background(PixColors.Void)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 CollageTab.entries.forEach { tab ->
                     val selected = activeTab == tab
                     val tint by animateColorAsState(
-                        targetValue = if (selected) PixColors.Champagne else PixColors.TextTertiary,
+                        targetValue = if (selected) PixColors.TextPrimary else PixColors.TextTertiary,
                         label = "collageTabTint"
                     )
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) PixColors.ChampagneSoft else Color.Transparent)
                             .clickable {
                                 activeTab = tab
                                 feedback.playUiPop()
                             }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(19.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = tab.label,
+                            text = tab.label.uppercase(),
                             color = tint,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            fontFamily = MichromaFont,
+                            fontSize = 7.sp,
+                            letterSpacing = 0.5.sp
                         )
                     }
                 }
@@ -555,39 +545,36 @@ private fun FrameStylePreviewCard(
 ) {
     val previewBg = when (style.category) {
         FrameCategory.POLAROID_REAL -> if (style == FrameStyle.REAL_POLAROID_VINTAGE) Color(0xFFECE4D2) else Color(0xFFF6F4EF)
-        else -> if (style == FrameStyle.BORDERLESS) Color(0xFF2B2B33) else Color(borderColor)
+        else -> if (style == FrameStyle.BORDERLESS) Color(0xFF222228) else Color(borderColor)
     }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(86.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (active) PixColors.ChampagneSoft else PixColors.Card)
+            .width(96.dp)
+            .background(PixColors.Void, RectangleShape)
             .border(
-                width = if (active) 1.6.dp else 0.75.dp,
-                color = if (active) PixColors.Champagne else PixColors.HairlineSubtle,
-                shape = RoundedCornerShape(16.dp)
+                width = if (active) 1.dp else 0.75.dp,
+                color = if (active) Color.White else PixColors.HairlineSubtle,
+                shape = RectangleShape
             )
             .clickable { onClick() }
             .padding(10.dp)
     ) {
-        // Miniature wireframe diagram representing the exact frame proportion & aperture!
         Box(
             modifier = Modifier
-                .width(52.dp)
-                .height(60.dp),
+                .width(56.dp)
+                .height(64.dp),
             contentAlignment = Alignment.Center
         ) {
             val wFrac = style.cardAspect.coerceIn(0.55f, 1.33f)
-            val cardW = if (wFrac > 1f) 52.dp else (52.dp * (wFrac / 1f)).coerceAtLeast(32.dp)
-            val cardH = if (wFrac > 1f) (52.dp / wFrac) else 56.dp
+            val cardW = if (wFrac > 1f) 56.dp else (56.dp * wFrac).coerceAtLeast(34.dp)
+            val cardH = if (wFrac > 1f) (56.dp / wFrac) else 60.dp
             Box(
                 modifier = Modifier
                     .width(cardW)
                     .height(cardH)
-                    .clip(RoundedCornerShape(if (style == FrameStyle.CLASSIC_ONEUI_ROUNDED) 8.dp else 2.dp))
-                    .background(previewBg)
+                    .background(previewBg, RectangleShape)
             ) {
                 val wn = style.windowNormalized
                 Box(
@@ -599,23 +586,23 @@ private fun FrameStylePreviewCard(
                             end = cardW * (1f - wn.right),
                             bottom = cardH * (1f - wn.bottom)
                         )
-                        .background(Color(0xFF1A1A20))
+                        .background(Color(0xFF0A0A0C), RectangleShape)
                 )
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = style.label,
-            color = if (active) PixColors.Champagne else PixColors.TextPrimary,
-            fontSize = 10.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (active) Color.White else PixColors.TextTertiary,
+            fontFamily = MichromaFont,
+            fontSize = 7.sp,
             maxLines = 1
         )
     }
 }
 
 @Composable
-private fun SmallCircleIcon(
+private fun SmallSquareIcon(
     icon: ImageVector,
     desc: String,
     onClick: () -> Unit,
@@ -623,13 +610,12 @@ private fun SmallCircleIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(PixColors.Card)
-            .border(0.75.dp, PixColors.HairlineSubtle, CircleShape)
+            .size(34.dp)
+            .background(PixColors.Void, RectangleShape)
+            .border(0.75.dp, PixColors.Hairline, RectangleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(17.dp))
     }
 }

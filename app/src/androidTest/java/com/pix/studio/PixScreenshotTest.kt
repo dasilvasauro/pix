@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,13 +35,12 @@ class PixScreenshotTest {
 
     private fun saveScreenshot(filename: String) {
         composeRule.waitForIdle()
-        Thread.sleep(700)
+        Thread.sleep(800)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bmp = instrumentation.uiAutomation.takeScreenshot()
             ?: error("uiAutomation.takeScreenshot() returned null for $filename")
         val targetCtx = instrumentation.targetContext
 
-        // Write to MediaStore Downloads so screenshots survive connectedDebugAndroidTest APK uninstall
         val resolver = targetCtx.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
@@ -54,7 +54,7 @@ class PixScreenshotTest {
             ?: error("Failed to create MediaStore entry for $filename")
         var byteCount = 0L
         resolver.openOutputStream(uri)?.use { out ->
-            val buf = java.io.ByteArrayOutputStream()
+            val buf = ByteArrayOutputStream()
             bmp.compress(Bitmap.CompressFormat.PNG, 95, buf)
             val bytes = buf.toByteArray()
             out.write(bytes)
@@ -74,11 +74,18 @@ class PixScreenshotTest {
         val portrait = loadTestAsset("sample_portrait.jpg")
         val coffee = loadTestAsset("sample_coffee.jpg")
 
-        // 1) Home Studio (One UI 9 × VSCO Dark)
+        // 1) Pure AMOLED Home (Michroma, no STUDIO, no ASMR)
         composeRule.onNodeWithText("PIX").fetchSemanticsNode()
         saveScreenshot("01_home.png")
 
-        // 2) Editor — iPhone filter + live thumbnails + intensity dial
+        // 2) Settings Screen
+        composeRule.onNodeWithContentDescription("Configurações").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.SETTINGS
+        }
+        saveScreenshot("02_settings.png")
+
+        // 3) Editor — iPhone filter + square thumbnails + shadowless nav
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadBitmapForTesting(portrait)
         }
@@ -87,10 +94,10 @@ class PixScreenshotTest {
         }
         composeRule.onNodeWithText("iPhone").performClick()
         Thread.sleep(900)
-        saveScreenshot("02_editor_iphone_filter.png")
+        saveScreenshot("03_editor_iphone_filter.png")
 
-        // 3) Editor — Ajustes + tactile AnalogDialSlider + Auto button
-        composeRule.onNodeWithText("Ajustes").performClick()
+        // 4) Editor — Ajustes + Dial
+        composeRule.onNodeWithText("AJUSTES").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.updateEditState(
                 { it.copy(exposure = 0.16f, contrast = 0.12f, highlights = -0.18f, shadows = 0.14f) },
@@ -98,9 +105,9 @@ class PixScreenshotTest {
             )
         }
         Thread.sleep(800)
-        saveScreenshot("03_editor_adjust_dial.png")
+        saveScreenshot("04_editor_adjust_dial.png")
 
-        // 4) Editor — 8-Channel HSL
+        // 5) Editor — 8-Channel HSL
         composeRule.onNodeWithText("HSL").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.updateEditState({ cur ->
@@ -110,10 +117,10 @@ class PixScreenshotTest {
             }, commitHistory = false)
         }
         Thread.sleep(700)
-        saveScreenshot("04_editor_hsl.png")
+        saveScreenshot("05_editor_hsl.png")
 
-        // 5) Editor — Óptica (Bokeh Natural with golden focus reticle)
-        composeRule.onNodeWithText("Óptica").performClick()
+        // 6) Editor — Óptica (smoother 64-sample Bokeh)
+        composeRule.onNodeWithText("ÓPTICA").performClick()
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.updateEditState({
                 it.copy(
@@ -125,19 +132,24 @@ class PixScreenshotTest {
                 )
             }, commitHistory = true)
         }
-        Thread.sleep(1000)
-        saveScreenshot("05_editor_optics_bokeh.png")
+        Thread.sleep(1200)
+        saveScreenshot("06_editor_optics_bokeh.png")
 
-        // 6) Collage — Realistic Nano Banana Polaroid 600 + Dusty Rose Flat 2D Polaroid
+        // 7) Collage — Molduras (Real Nano Banana Polaroid + Flat 2D Dusty Rose)
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadCollageForTesting(listOf(portrait, coffee))
         }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.COLLAGE &&
+                composeRule.activity.pixViewModel.uiState.value.collageState.items.size == 2
+        }
+        composeRule.onNodeWithText("EXPORTAR").fetchSemanticsNode()
         Thread.sleep(1000)
-        saveScreenshot("06_collage_polaroids.png")
+        saveScreenshot("07_collage_polaroids.png")
 
-        // 7) Collage — Editable border colors + extracted photo palette
-        composeRule.onNodeWithText("Cores").performClick()
-        Thread.sleep(700)
-        saveScreenshot("07_collage_colors.png")
+        // 8) Collage — Cores (square swatches + FOTO palette + compact HSV dials)
+        composeRule.onNodeWithText("CORES").performClick()
+        Thread.sleep(800)
+        saveScreenshot("08_collage_colors.png")
     }
 }

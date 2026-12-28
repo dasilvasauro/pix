@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,17 +22,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.feedback.AsmrFeedbackEngine
+import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 
 /**
- * Refined border & canvas color editor with Studio swatches,
- * auto-extracted photo tones, and custom HSV analog dials.
+ * Compact square AMOLED border & canvas color editor:
+ * Swatches + auto-extracted photo palette + HSV analog dials all fit cleanly.
  */
 @Composable
 fun StudioColorEditor(
@@ -57,27 +55,26 @@ fun StudioColorEditor(
         Text(
             text = title.uppercase(),
             color = PixColors.TextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp
+            fontFamily = MichromaFont,
+            fontSize = 8.sp,
+            letterSpacing = 1.sp
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(studioSwatches) { argb ->
                 val active = argb == selectedColorArgb
                 Box(
                     modifier = Modifier
-                        .size(if (active) 34.dp else 30.dp)
-                        .clip(CircleShape)
-                        .background(Color(argb))
+                        .size(if (active) 28.dp else 24.dp)
+                        .background(Color(argb), RectangleShape)
                         .border(
-                            width = if (active) 2.2.dp else 0.8.dp,
-                            color = if (active) PixColors.Champagne else PixColors.Hairline,
-                            shape = CircleShape
+                            width = if (active) 1.5.dp else 0.75.dp,
+                            color = if (active) Color.White else PixColors.Hairline,
+                            shape = RectangleShape
                         )
                         .clickable {
                             feedback.playDialTick(0.9f)
@@ -88,29 +85,28 @@ fun StudioColorEditor(
         }
 
         if (extractedColors.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(7.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "DO ENSAIO",
+                    text = "FOTO",
                     color = PixColors.TextTertiary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp
+                    fontFamily = MichromaFont,
+                    fontSize = 8.sp,
+                    letterSpacing = 0.8.sp
                 )
                 extractedColors.forEach { argb ->
                     val active = argb == selectedColorArgb
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
+                            .size(if (active) 22.dp else 19.dp)
+                            .background(Color(argb), RectangleShape)
                             .border(
-                                width = if (active) 2.dp else 0.8.dp,
-                                color = if (active) PixColors.Champagne else PixColors.Hairline,
-                                shape = CircleShape
+                                width = if (active) 1.5.dp else 0.75.dp,
+                                color = if (active) Color.White else PixColors.Hairline,
+                                shape = RectangleShape
                             )
                             .clickable {
                                 feedback.playDialTick(0.85f)
@@ -121,25 +117,25 @@ fun StudioColorEditor(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         AnalogDialSlider(
-            label = "Tom da Cor",
+            label = "Tom",
             value = hue,
             min = 0f,
             max = 1f,
             defaultValue = initialHue,
             feedback = feedback,
             formatValue = { "${(it * 360f).toInt()}°" },
-            accentColor = Color(AndroidColor.HSVToColor(floatArrayOf(hue * 360f, 0.72f, 0.92f)))
+            accentColor = Color(AndroidColor.HSVToColor(floatArrayOf(hue * 360f, 0.75f, 0.95f)))
         ) { next ->
             hue = next
             onColorSelected(AndroidColor.HSVToColor(floatArrayOf(hue * 360f, sat, brightness)))
         }
         Spacer(modifier = Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(modifier = Modifier.weight(1f)) {
                 AnalogDialSlider(
-                    label = "Saturação",
+                    label = "Sat",
                     value = sat,
                     min = 0f,
                     max = 1f,
@@ -152,7 +148,7 @@ fun StudioColorEditor(
             }
             Box(modifier = Modifier.weight(1f)) {
                 AnalogDialSlider(
-                    label = "Brilho",
+                    label = "Luz",
                     value = brightness,
                     min = 0.06f,
                     max = 1f,

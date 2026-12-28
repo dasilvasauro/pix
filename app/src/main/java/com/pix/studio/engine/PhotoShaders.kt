@@ -202,30 +202,30 @@ object PhotoShaders {
                 float coc = computeCoc(vUv) * uBokehStrength;
                 if (coc > 0.015) {
                     float aspect = uOutSize.x / max(uOutSize.y, 1.0);
-                    float maxRadius = (0.006 + coc * 0.036);
+                    float maxRadius = (0.004 + coc * 0.024);
                     vec2 aspectFix = vec2(1.0 / max(aspect, 0.01), 1.0);
 
                     vec3 accum = sharp;
                     float wSum = 1.0;
                     float goldenAngle = 2.39996323;
-                    float bloomPow = 2.0 + uBokehBloom * 3.0;
-                    float bloomGain = uBokehBloom * 2.2 * coc;
+                    float bloomPow = 2.0 + uBokehBloom * 2.6;
+                    float bloomGain = uBokehBloom * 1.6 * coc;
 
-                    for (int i = 1; i <= 40; i++) {
+                    for (int i = 1; i <= 64; i++) {
                         float fi = float(i);
-                        float frac = sqrt(fi / 40.0);
+                        float frac = sqrt(fi / 64.0);
                         float theta = fi * goldenAngle;
                         vec2 offset = vec2(cos(theta), sin(theta)) * (frac * maxRadius) * aspectFix;
                         vec2 suv = clamp(vUv + offset, vec2(0.0), vec2(1.0));
                         vec3 sc = texture(uTex, suv).rgb;
                         float sl = luma(sc);
                         // Non-linear highlight weighting creates creamy optical bokeh discs
-                        float specW = 1.0 + pow(max(sl - 0.15, 0.0), bloomPow) * bloomGain;
+                        float specW = 1.0 + pow(max(sl - 0.18, 0.0), bloomPow) * bloomGain;
                         accum += sc * specW;
                         wSum += specW;
                     }
                     vec3 blurred = accum / max(wSum, 0.0001);
-                    result = mix(sharp, blurred, smoothstep(0.015, 0.14, coc));
+                    result = mix(sharp, blurred, smoothstep(0.015, 0.12, coc));
                 }
             }
 
