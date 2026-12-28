@@ -109,14 +109,16 @@ class PixScreenshotTest {
         }
         saveScreenshot("02_collection_batch.png")
 
-        // 3) Editor — 6 Filter categories + Share button + Câmeras thumbnails
+        // 3) Editor — 6 Filter categories + Share button + Câmeras thumbnails (29)
         Log.i("PIX_SHOT", "STEP 3 editor filter categories")
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadBitmapForTesting(portrait)
         }
-        composeRule.waitUntil(timeoutMillis = 25_000) {
-            composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.EDITOR &&
-                composeRule.activity.pixViewModel.uiState.value.filterThumbnails.size >= 6
+        composeRule.waitUntil(timeoutMillis = 45_000) {
+            val st = composeRule.activity.pixViewModel.uiState.value
+            st.destination == PixDestination.EDITOR &&
+                st.filterThumbnails.size >= 29 &&
+                !st.isRenderingThumbnails
         }
         composeRule.onNodeWithText("iPhone").performClick()
         Thread.sleep(800)
@@ -127,13 +129,14 @@ class PixScreenshotTest {
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.ensureCategoryThumbnails(FilterCategory.SEPIA)
         }
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.activity.pixViewModel.uiState.value.filterThumbnails.containsKey("sepia_classico")
+        composeRule.waitUntil(timeoutMillis = 45_000) {
+            val st = composeRule.activity.pixViewModel.uiState.value
+            st.filterThumbnails.containsKey("sepia_classico") && !st.isRenderingThumbnails
         }
         composeRule.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("SÉPIA"))
         composeRule.onNodeWithText("SÉPIA").performClick()
         composeRule.onNodeWithText("Sépia Clássico").performClick()
-        Thread.sleep(700)
+        Thread.sleep(800)
         saveScreenshot("04_editor_sepia_filter.png")
 
         // 5) Editor — Óptica -> Fisheye with 3D trackball + off-center crosshair on canvas
@@ -160,8 +163,9 @@ class PixScreenshotTest {
         // 6) Editor — Receitas tab with folder strip + live rendered thumbnails
         Log.i("PIX_SHOT", "STEP 6 editor recipes folders")
         composeRule.onNodeWithText("RECEITAS").performClick()
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.activity.pixViewModel.uiState.value.recipeThumbnails.size >= 3
+        composeRule.waitUntil(timeoutMillis = 25_000) {
+            val st = composeRule.activity.pixViewModel.uiState.value
+            st.recipeThumbnails.size >= 4 && !st.isRenderingThumbnails
         }
         Thread.sleep(700)
         saveScreenshot("06_editor_recipes_folders.png")

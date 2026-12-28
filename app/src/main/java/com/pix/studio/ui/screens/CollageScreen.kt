@@ -1,5 +1,6 @@
 package com.pix.studio.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -75,6 +76,7 @@ import com.pix.studio.model.FrameCategory
 import com.pix.studio.model.FrameStyle
 import com.pix.studio.model.StudioPalette
 import com.pix.studio.ui.components.AnalogDialSlider
+import com.pix.studio.ui.components.PixConfirmDialog
 import com.pix.studio.ui.components.StudioColorEditor
 import com.pix.studio.ui.components.StudioTextTab
 import com.pix.studio.ui.theme.LocalPixAccent
@@ -139,6 +141,15 @@ fun CollageScreen(
     var adjustSubTab by remember { mutableStateOf(CollageAdjustSubTab.ROTATION) }
     var colorSubTab by remember { mutableStateOf(CollageColorSubTab.BORDER) }
     var framingGestureMode by remember { mutableStateOf(false) }
+    var showRemoveConfirm by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            framingGestureMode -> framingGestureMode = false
+            activeTab != CollageTab.FRAMES -> activeTab = CollageTab.FRAMES
+            else -> onBack()
+        }
+    }
 
     // Rotation assistant snapping state
     var rawGestureAngle by remember(collageState.selectedItemId) { mutableFloatStateOf(0f) }
@@ -175,7 +186,7 @@ fun CollageScreen(
                         icon = Icons.Rounded.DeleteOutline,
                         desc = "Remover foto",
                         tint = PixColors.Danger,
-                        onClick = onRemoveSelected
+                        onClick = { showRemoveConfirm = true }
                     )
                 }
             }
@@ -834,6 +845,19 @@ fun CollageScreen(
                 }
             }
         }
+    }
+
+    if (showRemoveConfirm) {
+        PixConfirmDialog(
+            title = "Remover foto",
+            message = "Deseja remover esta foto da moldura na colagem?",
+            confirmLabel = "Remover",
+            onConfirm = {
+                showRemoveConfirm = false
+                onRemoveSelected()
+            },
+            onDismiss = { showRemoveConfirm = false }
+        )
     }
 }
 

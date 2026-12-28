@@ -10,14 +10,14 @@ enum class BokehMode(val label: String) {
 }
 
 @Serializable
-enum class CropAspect(val label: String, val ratio: Float?) {
-    ORIGINAL("Original", null),
-    SQUARE("1:1", 1f),
-    PORTRAIT_4_5("4:5", 4f / 5f),
-    PORTRAIT_3_4("3:4", 3f / 4f),
-    PORTRAIT_9_16("9:16", 9f / 16f),
-    LANDSCAPE_4_3("4:3", 4f / 3f),
-    LANDSCAPE_16_9("16:9", 16f / 9f)
+enum class CropAspect(val label: String, val subtitle: String, val ratio: Float?) {
+    ORIGINAL("Original", "Sem corte", null),
+    PORTRAIT_4_5("Feed 4:5", "Instagram Feed", 4f / 5f),
+    SQUARE("Post 1:1", "Instagram Post", 1f),
+    PORTRAIT_9_16("Stories 9:16", "Stories / Reels", 9f / 16f),
+    PORTRAIT_3_4("Grid 3:4", "Instagram Grid", 3f / 4f),
+    LANDSCAPE_4_3("Clássico 4:3", "Horizontal", 4f / 3f),
+    LANDSCAPE_16_9("Capa 16:9", "Horizontal", 16f / 9f)
 }
 
 @Serializable

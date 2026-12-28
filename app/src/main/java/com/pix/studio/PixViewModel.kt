@@ -71,11 +71,13 @@ data class PixUiState(
     val canRedo: Boolean = false,
     val isLoadingImage: Boolean = false,
     val isExporting: Boolean = false,
+    val isRenderingThumbnails: Boolean = false,
 
     // Batch editing (from Collection, max 10)
     val activeBatchPhotos: List<CollectionPhoto> = emptyList(),
     val activeBatchIndex: Int = 0,
     val batchThumbnails: Map<String, Bitmap> = emptyMap(),
+    val excludedBatchIds: Set<String> = emptySet(),
 
     // Collection screen
     val collectionPhotos: List<CollectionPhoto> = emptyList(),
@@ -144,8 +146,14 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             renderRequests.collect { highRes ->
-                val fullSrc = _uiState.value.sourceBitmap ?: return@collect
-                val targetState = _uiState.value.editState
+                val st = _uiState.value
+                val fullSrc = st.sourceBitmap ?: return@collect
+                val activeBatchId = st.activeBatchPhotos.getOrNull(st.activeBatchIndex)?.id
+                if (activeBatchId != null && activeBatchId in st.excludedBatchIds) {
+                    _uiState.update { it.copy(previewBitmap = fullSrc) }
+                    return@collect
+                }
+                val targetState = st.editState
                 val useInteractive = !highRes && interactiveSourceBitmap != null
                 val src = if (useInteractive) interactiveSourceBitmap!! else fullSrc
                 val maxDim = if (highRes) 1440 else 720
@@ -362,7 +370,8 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeBatchPhotos = emptyList(),
                 activeBatchIndex = 0,
-                batchThumbnails = emptyMap()
+                batchThumbnails = emptyMap(),
+                excludedBatchIds = emptySet()
             )
         }
         openPhotoForEdit(photo.uri)
@@ -414,6 +423,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                     activeBatchPhotos = selected,
                     activeBatchIndex = 0,
                     batchThumbnails = thumbs,
+                    excludedBatchIds = emptySet(),
                     selectedBatchIds = emptyList()
                 )
             }
@@ -421,7 +431,6 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             feedback.playShutter()
             requestRender(highRes = true)
             ensureCategoryThumbnails(currentActiveFilterCategory)
-            refreshRecipeThumbnails(interactiveSourceBitmap ?: bmp)
             showMessage("Modo lote: ${selected.size} fotos")
         }
     }
@@ -453,22 +462,99 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             feedback.playDialTick(0.9f)
             requestRender(highRes = true)
             ensureCategoryThumbnails(currentActiveFilterCategory)
-            refreshRecipeThumbnails(interactiveSourceBitmap ?: bmp)
+        }
+    }
+
+    fun toggleBatchPhotoExcluded(photoId: String) {
+        val st = _uiState.value
+        if (st.activeBatchPhotos.none { it.id == photoId }) return
+        val wasExcluded = photoId in st.excludedBatchIds
+        val nextExcluded = if (wasExcluded) st.excludedBatchIds - photoId else st.excludedBatchIds + photoId
+        feedback.playDialTick(if (wasExcluded) 0.95f else 0.75f)
+        _uiState.update { it.copy(excludedBatchIds = nextExcluded) }
+        showMessage(if (wasExcluded) "Incluída no lote" else "Fora do lote")
+        if (st.activeBatchPhotos.getOrNull(st.activeBatchIndex)?.id == photoId) {
+            requestRender(highRes = true)
+        }
+    }
+
+    fun removeBatchPhoto(photoId: String) {
+        val st = _uiState.value
+        val idx = st.activeBatchPhotos.indexOfFirst { it.id == photoId }
+        if (idx < 0) return
+        val updated = st.activeBatchPhotos.filterNot { it.id == photoId }
+        val updatedExcluded = st.excludedBatchIds - photoId
+        val updatedThumbs = st.batchThumbnails - photoId
+        feedback.playUiPop()
+
+        if (updated.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    activeBatchPhotos = emptyList(),
+                    activeBatchIndex = 0,
+                    batchThumbnails = emptyMap(),
+                    excludedBatchIds = emptySet()
+                )
+            }
+            showMessage("Lote encerrado")
+            return
+        }
+
+        val nextIdx = if (idx < st.activeBatchIndex) {
+            (st.activeBatchIndex - 1).coerceIn(0, updated.lastIndex)
+        } else {
+            st.activeBatchIndex.coerceIn(0, updated.lastIndex)
+        }
+        val activeChanged = idx == st.activeBatchIndex
+        _uiState.update {
+            it.copy(
+                activeBatchPhotos = updated,
+                activeBatchIndex = nextIdx,
+                batchThumbnails = updatedThumbs,
+                excludedBatchIds = updatedExcluded
+            )
+        }
+        showMessage("Foto removida do lote")
+        if (activeChanged) {
+            val target = updated[nextIdx]
+            viewModelScope.launch {
+                val bmp = ImageIo.loadBitmapWithExif(getApplication(), target.uri, maxDimension = 2560)
+                if (bmp != null) {
+                    interactiveSourceBitmap = withContext(Dispatchers.Default) {
+                        prepareInteractiveBitmap(bmp)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            sourceBitmap = bmp,
+                            previewBitmap = bmp,
+                            filterThumbnails = emptyMap()
+                        )
+                    }
+                    requestRender(highRes = true)
+                    ensureCategoryThumbnails(currentActiveFilterCategory)
+                }
+            }
         }
     }
 
     fun exportBatchEdits() {
-        val batch = _uiState.value.activeBatchPhotos
-        if (batch.isEmpty() || _uiState.value.isExporting) return
-        val appliedState = _uiState.value.editState
+        val st = _uiState.value
+        val batch = st.activeBatchPhotos
+        if (batch.isEmpty() || st.isExporting) return
+        val targets = batch.filterNot { it.id in st.excludedBatchIds }
+        if (targets.isEmpty()) {
+            showMessage("Nenhuma foto incluída no lote")
+            return
+        }
+        val appliedState = st.editState
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
             feedback.playShutter()
             var savedCount = 0
-            batch.forEachIndexed { idx, photo ->
+            targets.forEachIndexed { idx, photo ->
                 updateLoading(
-                    label = "SALVANDO LOTE ${idx + 1}/${batch.size}",
-                    progress = idx.toFloat() / batch.size.toFloat()
+                    label = "SALVANDO LOTE ${idx + 1}/${targets.size}",
+                    progress = idx.toFloat() / targets.size.toFloat()
                 )
                 val src = ImageIo.loadBitmapWithExif(getApplication(), photo.uri, maxDimension = 2800)
                 if (src != null) {
@@ -481,7 +567,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             }
             endLoading()
             _uiState.update { it.copy(isExporting = false) }
-            showMessage("$savedCount/${batch.size} fotos salvas em PIX")
+            showMessage("$savedCount/${targets.size} salvas em PIX")
         }
     }
 
@@ -491,7 +577,8 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 activeBatchPhotos = emptyList(),
                 activeBatchIndex = 0,
-                batchThumbnails = emptyMap()
+                batchThumbnails = emptyMap(),
+                excludedBatchIds = emptySet()
             )
         }
     }
@@ -538,7 +625,6 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             feedback.playShutter()
             requestRender(highRes = true)
             ensureCategoryThumbnails(currentActiveFilterCategory)
-            refreshRecipeThumbnails(interactiveSourceBitmap ?: bmp)
             if (recipeToApply != null) {
                 showMessage("Receita \"${recipeToApply.name}\" aplicada")
             }
@@ -656,21 +742,41 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     fun ensureCategoryThumbnails(category: FilterCategory) {
         currentActiveFilterCategory = category
         val src = interactiveSourceBitmap ?: _uiState.value.sourceBitmap ?: return
+        val activeIds = CameraFilters.byCategory(category).mapTo(HashSet()) { it.id }
         val existing = _uiState.value.filterThumbnails
         val missing = CameraFilters.byCategory(category).filter { it.id !in existing }
         if (missing.isEmpty()) return
 
         thumbJob?.cancel()
         thumbJob = viewModelScope.launch {
-            val map = LinkedHashMap(_uiState.value.filterThumbnails)
-            for (preset in missing) {
-                val thumb = gpuEngine.renderThumbnail(src, preset, size = 144)
-                map[preset.id] = thumb
-                if (map.size % 2 == 0 || preset == missing.last()) {
-                    _uiState.update { it.copy(filterThumbnails = map.toMap()) }
+            _uiState.update { it.copy(isRenderingThumbnails = true) }
+            try {
+                // Keep memory bounded even after browsing all 174 filters
+                val map = LinkedHashMap<String, Bitmap>()
+                if (existing.size > 58) {
+                    existing.forEach { (k, v) -> if (k in activeIds) map[k] = v }
+                } else {
+                    map.putAll(existing)
                 }
+                var sinceEmit = 0
+                for (preset in missing) {
+                    val thumb = gpuEngine.renderThumbnail(src, preset, size = 112)
+                    map[preset.id] = thumb
+                    sinceEmit++
+                    if (sinceEmit >= 4 || preset == missing.last()) {
+                        sinceEmit = 0
+                        _uiState.update { it.copy(filterThumbnails = map.toMap()) }
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(isRenderingThumbnails = false) }
             }
         }
+    }
+
+    fun ensureRecipeThumbnailsForCurrentPhoto() {
+        val src = interactiveSourceBitmap ?: _uiState.value.sourceBitmap ?: _uiState.value.defaultReferenceBitmap ?: return
+        refreshRecipeThumbnails(src)
     }
 
     fun refreshRecipeThumbnails(referenceSource: Bitmap? = null) {
@@ -682,17 +788,22 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         val recipes = _uiState.value.recipes
         recipeThumbJob?.cancel()
         recipeThumbJob = viewModelScope.launch {
-            val map = LinkedHashMap<String, Bitmap>()
-            for (recipe in recipes) {
-                val thumb = gpuEngine.renderStateThumbnail(
-                    source = src,
-                    state = recipe.editState.withoutGeometry(),
-                    size = 160
-                )
-                map[recipe.id] = thumb
-                if (map.size % 2 == 0 || map.size == recipes.size) {
-                    _uiState.update { it.copy(recipeThumbnails = map.toMap()) }
+            _uiState.update { it.copy(isRenderingThumbnails = true) }
+            try {
+                val map = LinkedHashMap<String, Bitmap>()
+                for (recipe in recipes) {
+                    val thumb = gpuEngine.renderStateThumbnail(
+                        source = src,
+                        state = recipe.editState.withoutGeometry(),
+                        size = 112
+                    )
+                    map[recipe.id] = thumb
+                    if (map.size % 2 == 0 || map.size == recipes.size) {
+                        _uiState.update { it.copy(recipeThumbnails = map.toMap()) }
+                    }
                 }
+            } finally {
+                _uiState.update { it.copy(isRenderingThumbnails = false) }
             }
         }
     }
@@ -1066,7 +1177,46 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         }
         requestRender(highRes = true)
         ensureCategoryThumbnails(currentActiveFilterCategory)
-        refreshRecipeThumbnails(interactiveSourceBitmap ?: bitmap)
+    }
+
+    internal fun loadBatchForTesting(bitmaps: List<Bitmap>, excludedIndices: Set<Int> = emptySet()) {
+        if (bitmaps.isEmpty()) return
+        val photos = bitmaps.mapIndexed { idx, bmp ->
+            CollectionPhoto(
+                id = "test_batch_$idx",
+                uri = Uri.EMPTY,
+                displayName = "LOTE_$idx",
+                width = bmp.width,
+                height = bmp.height,
+                dateAddedSec = System.currentTimeMillis() / 1000L - idx * 30L,
+                isStaged = true
+            )
+        }
+        val thumbs = photos.mapIndexed { idx, p ->
+            val src = bitmaps[idx]
+            val maxSide = max(src.width, src.height)
+            val scaled = if (maxSide > 160) {
+                val s = 160f / maxSide.toFloat()
+                Bitmap.createScaledBitmap(src, max(16, (src.width * s).roundToInt()), max(16, (src.height * s).roundToInt()), true)
+            } else src
+            p.id to scaled
+        }.toMap()
+        val excluded = excludedIndices.mapNotNull { photos.getOrNull(it)?.id }.toSet()
+        interactiveSourceBitmap = prepareInteractiveBitmap(bitmaps.first())
+        _uiState.update {
+            it.copy(
+                sourceBitmap = bitmaps.first(),
+                previewBitmap = bitmaps.first(),
+                activeBatchPhotos = photos,
+                activeBatchIndex = 0,
+                batchThumbnails = thumbs,
+                excludedBatchIds = excluded,
+                filterThumbnails = emptyMap(),
+                destination = PixDestination.EDITOR
+            )
+        }
+        requestRender(highRes = true)
+        ensureCategoryThumbnails(currentActiveFilterCategory)
     }
 
     internal fun loadCollectionForTesting(bitmaps: List<Bitmap>, preselectCount: Int = 2) {

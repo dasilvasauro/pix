@@ -13,19 +13,19 @@ class CameraFiltersTest {
 
     @Test
     fun allFiltersHaveUniqueIdsAndValidColorScienceParameters() {
-        assertTrue("Expected at least 28 presets (got ${CameraFilters.ALL.size})", CameraFilters.ALL.size >= 28)
+        assertTrue("Expected at least 174 presets (got ${CameraFilters.ALL.size})", CameraFilters.ALL.size >= 174)
         val ids = CameraFilters.ALL.map { it.id }
         assertEquals("Filter IDs must be unique", ids.size, ids.toSet().size)
 
         assertEquals("Expected 6 filter categories", 6, FilterCategory.entries.size)
         for (cat in FilterCategory.entries) {
             val list = CameraFilters.byCategory(cat)
-            assertTrue("Category ${cat.name} must not be empty", list.isNotEmpty())
+            assertTrue("Category ${cat.name} must have at least 29 presets (got ${list.size})", list.size >= 29)
         }
 
         // Sepia presets must produce warm R > G > B matrix luminance response
         val sepiaPresets = CameraFilters.byCategory(FilterCategory.SEPIA)
-        assertTrue("Expected at least 4 sepia presets", sepiaPresets.size >= 4)
+        assertTrue("Expected at least 29 sepia presets", sepiaPresets.size >= 29)
         for (sepia in sepiaPresets) {
             assertFalse("${sepia.id}: sepia must not set monochrome=true", sepia.monochrome)
             val m = sepia.colorMatrix3x3
@@ -37,7 +37,7 @@ class CameraFiltersTest {
 
         // B&W presets must all be monochrome
         val bwPresets = CameraFilters.byCategory(FilterCategory.PB)
-        assertTrue("Expected at least 4 B&W presets", bwPresets.size >= 4)
+        assertTrue("Expected at least 29 B&W presets", bwPresets.size >= 29)
         for (bw in bwPresets) {
             assertTrue("${bw.id}: B&W preset must be monochrome", bw.monochrome)
             val sum = bw.monoWeights.sum()

@@ -1,6 +1,7 @@
 package com.pix.studio.ui.screens
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import com.pix.studio.feedback.AsmrFeedbackEngine
 import com.pix.studio.model.CollectionPhoto
 import com.pix.studio.model.CollectionRepository
 import com.pix.studio.model.PhotoFormatFilter
+import com.pix.studio.ui.components.PixConfirmDialog
 import com.pix.studio.ui.components.StudioTextTab
 import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
@@ -76,6 +78,16 @@ fun CollectionScreen(
     val accent = LocalPixAccent.current
     var batchMode by remember { mutableStateOf(selectedBatchIds.isNotEmpty()) }
     val activeBatchMode = batchMode || selectedBatchIds.isNotEmpty()
+    var pendingRemoveStagedId by remember { mutableStateOf<String?>(null) }
+
+    BackHandler {
+        if (activeBatchMode) {
+            batchMode = false
+            onClearBatchSelection()
+        } else {
+            onBack()
+        }
+    }
     val filtered = remember(photos, formatFilter) {
         CollectionRepository.filterPhotos(photos, formatFilter)
     }
@@ -340,7 +352,7 @@ fun CollectionScreen(
                                     .size(20.dp)
                                     .background(PixColors.Void.copy(alpha = 0.85f), RectangleShape)
                                     .border(0.5.dp, PixColors.Hairline, RectangleShape)
-                                    .clickable { onRemoveStaged(photo.id) },
+                                    .clickable { pendingRemoveStagedId = photo.id },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -442,5 +454,18 @@ fun CollectionScreen(
         } else {
             Spacer(modifier = Modifier.navigationBarsPadding())
         }
+    }
+
+    pendingRemoveStagedId?.let { idToRemove ->
+        PixConfirmDialog(
+            title = "Remover da fila",
+            message = "Deseja remover esta foto da fila da coleção? Ela não será apagada da sua galeria.",
+            confirmLabel = "Remover",
+            onConfirm = {
+                pendingRemoveStagedId = null
+                onRemoveStaged(idToRemove)
+            },
+            onDismiss = { pendingRemoveStagedId = null }
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.pix.studio.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val accent = LocalPixAccent.current
+    BackHandler { onBack() }
 
     Column(
         modifier = Modifier

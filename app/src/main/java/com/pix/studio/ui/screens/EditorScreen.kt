@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -65,12 +68,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -81,6 +86,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.PixUiState
@@ -97,6 +104,7 @@ import com.pix.studio.model.HslChannel
 import com.pix.studio.model.Recipe
 import com.pix.studio.ui.components.AnalogDialSlider
 import com.pix.studio.ui.components.FisheyeTrackball3D
+import com.pix.studio.ui.components.PixConfirmDialog
 import com.pix.studio.ui.components.StudioTextTab
 import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
@@ -134,9 +142,12 @@ fun EditorScreen(
     onAutoEnhance: () -> Unit,
     onSelectFilterCategory: (FilterCategory) -> Unit,
     onSelectBatchIndex: (Int) -> Unit,
+    onRemoveBatchPhoto: (String) -> Unit,
+    onToggleBatchExclude: (String) -> Unit,
     onExportBatch: () -> Unit,
     onExitBatch: () -> Unit,
     onCreateFolder: (String) -> Unit,
+    onOpenRecipesTab: () -> Unit = {},
     onSaveRecipe: (String, String, String) -> Unit,
     onApplyRecipe: (Recipe) -> Unit,
     onDeleteRecipe: (String) -> Unit,
@@ -156,8 +167,21 @@ fun EditorScreen(
     var showSaveRecipeDialog by remember { mutableStateOf(false) }
     var showImportRecipeDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
+    var pendingDeleteRecipeId by remember { mutableStateOf<String?>(null) }
 
     val inBatchMode = uiState.activeBatchPhotos.isNotEmpty()
+    val activeBatchPhoto = uiState.activeBatchPhotos.getOrNull(uiState.activeBatchIndex)
+    val isActiveBatchExcluded = activeBatchPhoto?.id in uiState.excludedBatchIds
+    val includedBatchCount = uiState.activeBatchPhotos.count { it.id !in uiState.excludedBatchIds }
+
+    BackHandler {
+        when {
+            activeTab == EditorTab.FILTERS && showFilterIntensity -> showFilterIntensity = false
+            activeTab != EditorTab.FILTERS -> activeTab = EditorTab.FILTERS
+            else -> onBack()
+        }
+    }
 
     val photoFadeAlpha = remember { Animatable(0f) }
     LaunchedEffect(uiState.sourceBitmap) {
@@ -197,7 +221,7 @@ fun EditorScreen(
                     enabled = uiState.canRedo
                 ) { onRedo() }
                 if (!uiState.editState.isDefault()) {
-                    TopSquareButton(Icons.Rounded.Refresh, "Restaurar") { onReset() }
+                    TopSquareButton(Icons.Rounded.Refresh, "Restaurar") { showResetConfirmDialog = true }
                 }
             }
 
@@ -215,8 +239,11 @@ fun EditorScreen(
                 Box(
                     modifier = Modifier
                         .height(34.dp)
-                        .background(accent.fill, RectangleShape)
-                        .clickable(enabled = !uiState.isExporting) {
+                        .background(
+                            color = if (!inBatchMode || includedBatchCount > 0) accent.fill else PixColors.Card,
+                            shape = RectangleShape
+                        )
+                        .clickable(enabled = !uiState.isExporting && (!inBatchMode || includedBatchCount > 0)) {
                             if (inBatchMode) onExportBatch() else onExport(false)
                         }
                         .padding(horizontal = 11.dp),
@@ -230,8 +257,8 @@ fun EditorScreen(
                         )
                     } else {
                         Text(
-                            text = if (inBatchMode) "LOTE (${uiState.activeBatchPhotos.size})" else "SALVAR",
-                            color = accent.onFill,
+                            text = if (inBatchMode) "LOTE ($includedBatchCount)" else "SALVAR",
+                            color = if (!inBatchMode || includedBatchCount > 0) accent.onFill else PixColors.TextTertiary,
                             fontFamily = MichromaFont,
                             fontSize = 8.sp,
                             letterSpacing = 0.8.sp
@@ -241,42 +268,79 @@ fun EditorScreen(
             }
         }
 
-        // --- Batch Editing Switcher Strip ---
+        // --- Batch Editing Switcher Strip (swipe-up to remove + exclude toggle) ---
         if (inBatchMode) {
+            val swipeRemoveThresholdPx = with(LocalDensity.current) { 28.dp.toPx() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(60.dp)
                     .background(PixColors.Card)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "LOTE ${uiState.activeBatchIndex + 1}/${uiState.activeBatchPhotos.size}",
-                    color = accent.foreground,
-                    fontFamily = MichromaFont,
-                    fontSize = 7.sp,
-                    letterSpacing = 0.6.sp
-                )
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        text = "LOTE $includedBatchCount/${uiState.activeBatchPhotos.size}",
+                        color = accent.foreground,
+                        fontFamily = MichromaFont,
+                        fontSize = 7.sp,
+                        letterSpacing = 0.5.sp
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "↑ ARRASTE",
+                        color = PixColors.TextTertiary,
+                        fontFamily = MichromaFont,
+                        fontSize = 5.5.sp
+                    )
+                }
+
                 LazyRow(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     itemsIndexed(uiState.activeBatchPhotos, key = { _, p -> p.id }) { idx, photo ->
                         val active = idx == uiState.activeBatchIndex
+                        val excluded = photo.id in uiState.excludedBatchIds
                         val thumb = uiState.batchThumbnails[photo.id]
+                        var dragY by remember(photo.id) { mutableFloatStateOf(0f) }
+                        val removing = dragY < -swipeRemoveThresholdPx
+
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
-                                .background(PixColors.Void, RectangleShape)
+                                .offset { IntOffset(0, dragY.roundToInt()) }
+                                .size(42.dp)
+                                .alpha(if (excluded) 0.42f else 1f)
+                                .background(if (removing) PixColors.Danger.copy(alpha = 0.35f) else PixColors.Void, RectangleShape)
                                 .border(
-                                    width = if (active) 1.5.dp else 0.5.dp,
-                                    color = if (active) accent.foreground else PixColors.Hairline,
+                                    width = if (active || removing) 1.5.dp else 0.75.dp,
+                                    color = when {
+                                        removing -> PixColors.Danger
+                                        active -> accent.foreground
+                                        else -> PixColors.Hairline
+                                    },
                                     shape = RectangleShape
                                 )
                                 .clickable { onSelectBatchIndex(idx) }
+                                .pointerInput(photo.id) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            if (dragY < -swipeRemoveThresholdPx) {
+                                                onRemoveBatchPhoto(photo.id)
+                                            }
+                                            dragY = 0f
+                                        },
+                                        onDragCancel = { dragY = 0f },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            val next = (dragY + dragAmount).coerceAtMost(0f)
+                                            dragY = next
+                                            if (dragAmount < 0f) change.consume()
+                                        }
+                                    )
+                                }
                         ) {
                             if (thumb != null) {
                                 Image(
@@ -286,9 +350,58 @@ fun EditorScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
+                            if (excluded) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    drawLine(
+                                        color = PixColors.Danger,
+                                        start = Offset(0f, size.height),
+                                        end = Offset(size.width, 0f),
+                                        strokeWidth = 1.5.dp.toPx()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .background(PixColors.Void.copy(alpha = 0.9f), RectangleShape)
+                                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = "OFF",
+                                        color = PixColors.Danger,
+                                        fontFamily = MichromaFont,
+                                        fontSize = 5.5.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+
+                if (activeBatchPhoto != null) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (isActiveBatchExcluded) accent.fill else PixColors.Void,
+                                RectangleShape
+                            )
+                            .border(
+                                0.75.dp,
+                                if (isActiveBatchExcluded) accent.foreground else PixColors.Hairline,
+                                RectangleShape
+                            )
+                            .clickable { onToggleBatchExclude(activeBatchPhoto.id) }
+                            .padding(horizontal = 7.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isActiveBatchExcluded) "INCLUIR" else "IGNORAR",
+                            color = if (isActiveBatchExcluded) accent.onFill else PixColors.TextPrimary,
+                            fontFamily = MichromaFont,
+                            fontSize = 6.sp
+                        )
+                    }
+                }
+
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Sair do lote",
@@ -440,7 +553,7 @@ fun EditorScreen(
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = showOriginal,
+                        visible = showOriginal || isActiveBatchExcluded,
                         enter = fadeIn(tween(100)),
                         exit = fadeOut(tween(100)),
                         modifier = Modifier
@@ -450,15 +563,22 @@ fun EditorScreen(
                         Box(
                             modifier = Modifier
                                 .background(PixColors.Void, RectangleShape)
-                                .border(0.75.dp, accent.foreground, RectangleShape)
+                                .border(
+                                    0.75.dp,
+                                    if (isActiveBatchExcluded && !showOriginal) PixColors.Danger else accent.foreground,
+                                    RectangleShape
+                                )
+                                .clickable(enabled = isActiveBatchExcluded && activeBatchPhoto != null) {
+                                    activeBatchPhoto?.id?.let(onToggleBatchExclude)
+                                }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "ORIGINAL",
+                                text = if (showOriginal) "ORIGINAL" else "FORA DO LOTE · SEM AJUSTES",
                                 color = Color.White,
                                 fontFamily = MichromaFont,
-                                fontSize = 8.sp,
-                                letterSpacing = 1.2.sp
+                                fontSize = 7.sp,
+                                letterSpacing = 1.sp
                             )
                         }
                     }
@@ -586,7 +706,7 @@ fun EditorScreen(
                                 feedback.playUiPop()
                             },
                             onApply = onApplyRecipe,
-                            onDelete = onDeleteRecipe,
+                            onDelete = { id -> pendingDeleteRecipeId = id },
                             onOpenSaveDialog = { showSaveRecipeDialog = true },
                             onOpenImportDialog = { showImportRecipeDialog = true },
                             onOpenCreateFolderDialog = { showCreateFolderDialog = true }
@@ -616,6 +736,7 @@ fun EditorScreen(
                         modifier = Modifier
                             .clickable {
                                 activeTab = tab
+                                if (tab == EditorTab.RECIPES) onOpenRecipesTab()
                                 feedback.playUiPop()
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -672,6 +793,30 @@ fun EditorScreen(
                 activeRecipeFolder = folderName.trim()
                 showCreateFolderDialog = false
             }
+        )
+    }
+    if (showResetConfirmDialog) {
+        PixConfirmDialog(
+            title = "Apagar ajustes",
+            message = "Deseja restaurar a foto original e apagar todos os ajustes feitos?",
+            confirmLabel = "Apagar",
+            onConfirm = {
+                showResetConfirmDialog = false
+                onReset()
+            },
+            onDismiss = { showResetConfirmDialog = false }
+        )
+    }
+    pendingDeleteRecipeId?.let { idToDelete ->
+        PixConfirmDialog(
+            title = "Apagar receita",
+            message = "Deseja remover esta receita salva permanentemente?",
+            confirmLabel = "Apagar",
+            onConfirm = {
+                pendingDeleteRecipeId = null
+                onDeleteRecipe(idToDelete)
+            },
+            onDismiss = { pendingDeleteRecipeId = null }
         )
     }
 }
@@ -817,7 +962,7 @@ private fun FiltersPanel(
             ) {
                 Text(
                     text = if (activePreset.id == "none") {
-                        "ESCOLHA UMA CATEGORIA · TOQUE NO FILTRO PARA INTENSIDADE"
+                        "${categoryPresets.size} FILTROS · TOQUE PARA INTENSIDADE"
                     } else {
                         "${activePreset.name.uppercase()} · ${activePreset.subtitle.uppercase()}"
                     },
@@ -1139,14 +1284,38 @@ private fun OpticsPanel(
                         }
                     }
                     items(CropAspect.entries) { aspect ->
-                        StudioTextTab(
-                            label = aspect.label,
-                            active = editState.aspectRatio == aspect,
-                            onClick = {
-                                feedback.playUiPop()
-                                onUpdateEdit({ it.copy(aspectRatio = aspect) }, true)
-                            }
-                        )
+                        val selected = editState.aspectRatio == aspect
+                        val accent = LocalPixAccent.current
+                        Column(
+                            modifier = Modifier
+                                .background(PixColors.Void, RectangleShape)
+                                .border(
+                                    width = if (selected) 1.dp else 0.75.dp,
+                                    color = if (selected) accent.foreground else PixColors.HairlineSubtle,
+                                    shape = RectangleShape
+                                )
+                                .clickable {
+                                    feedback.playUiPop()
+                                    onUpdateEdit({ it.copy(aspectRatio = aspect) }, true)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = aspect.label.uppercase(),
+                                color = if (selected) Color.White else PixColors.TextSecondary,
+                                fontFamily = MichromaFont,
+                                fontSize = 7.5.sp,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = aspect.subtitle,
+                                color = PixColors.TextTertiary,
+                                fontFamily = MichromaFont,
+                                fontSize = 6.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
                 AnalogDialSlider(

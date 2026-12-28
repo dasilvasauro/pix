@@ -379,6 +379,7 @@ class GpuPhotoEngine {
 
         val outBitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         outBitmap.copyPixelsFromBuffer(buf)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         return outBitmap
     }
@@ -462,6 +463,8 @@ class GpuPhotoEngine {
     }
 
     private fun deleteFbos() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         val fbos = intArrayOf(fbo1, fbo2, fbo3).filter { it != 0 }.toIntArray()
         if (fbos.isNotEmpty()) GLES30.glDeleteFramebuffers(fbos.size, fbos, 0)
         val texs = intArrayOf(tex1, tex2, tex3).filter { it != 0 }.toIntArray()
