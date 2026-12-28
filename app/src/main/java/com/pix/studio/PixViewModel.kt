@@ -166,6 +166,8 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (refBmp != null) {
                 _uiState.update { it.copy(defaultReferenceBitmap = refBmp) }
+                // Avoid racing GpuPhotoEngine EGL init with MainActivity initial HWUI SwiftShader context
+                delay(450)
                 refreshRecipeThumbnails(refBmp)
             }
         }
@@ -1079,7 +1081,20 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 isStaged = idx % 2 == 0
             )
         }
-        val thumbs = photos.mapIndexed { idx, p -> p.id to bitmaps[idx] }.toMap()
+        val thumbs = photos.mapIndexed { idx, p ->
+            val src = bitmaps[idx]
+            val maxSide = max(src.width, src.height)
+            val scaled = if (maxSide > 260) {
+                val s = 260f / maxSide.toFloat()
+                Bitmap.createScaledBitmap(
+                    src,
+                    max(16, (src.width * s).roundToInt()),
+                    max(16, (src.height * s).roundToInt()),
+                    true
+                )
+            } else src
+            p.id to scaled
+        }.toMap()
         _uiState.update {
             it.copy(
                 collectionPhotos = photos,

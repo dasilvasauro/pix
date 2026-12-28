@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -36,6 +37,7 @@ class PixScreenshotTest {
     }
 
     private fun saveScreenshot(filename: String) {
+        Log.i("PIX_SHOT", "SAVING $filename")
         composeRule.waitForIdle()
         Thread.sleep(750)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -68,11 +70,13 @@ class PixScreenshotTest {
             resolver.update(uri, values, null, null)
         }
         bmp.recycle()
+        Log.i("PIX_SHOT", "SAVED $filename ($byteCount bytes)")
         assertTrue("Screenshot $filename must be non-empty ($byteCount bytes)", byteCount > 10_000L)
     }
 
     @Test
     fun captureAllAppScreens() {
+        Log.i("PIX_SHOT", "START captureAllAppScreens")
         val portrait = loadTestAsset("sample_portrait.jpg")
         val coffee = loadTestAsset("sample_coffee.jpg")
 
@@ -82,6 +86,7 @@ class PixScreenshotTest {
         }
 
         // Wait for launch flash animation + cafe reference recipe thumbnails
+        Log.i("PIX_SHOT", "STEP 1 waiting launch flash + cafe recipe thumbs")
         composeRule.waitUntil(timeoutMillis = 15_000) {
             val st = composeRule.activity.pixViewModel.uiState.value
             st.hasPlayedLaunchFlash && st.recipeThumbnails.isNotEmpty()
@@ -91,6 +96,7 @@ class PixScreenshotTest {
         saveScreenshot("01_home_recipes_cafe.png")
 
         // 2) Collection screen with photos, format filter tabs & 2 batch-selected items
+        Log.i("PIX_SHOT", "STEP 2 collection batch")
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadCollectionForTesting(
                 listOf(portrait, coffee, portrait, coffee),
@@ -104,6 +110,7 @@ class PixScreenshotTest {
         saveScreenshot("02_collection_batch.png")
 
         // 3) Editor — 6 Filter categories + Share button + Câmeras thumbnails
+        Log.i("PIX_SHOT", "STEP 3 editor filter categories")
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadBitmapForTesting(portrait)
         }
@@ -116,6 +123,7 @@ class PixScreenshotTest {
         saveScreenshot("03_editor_filter_categories.png")
 
         // 4) Editor — Sépia category + Sépia Clássico applied
+        Log.i("PIX_SHOT", "STEP 4 editor sepia filter")
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.ensureCategoryThumbnails(FilterCategory.SEPIA)
         }
@@ -129,6 +137,7 @@ class PixScreenshotTest {
         saveScreenshot("04_editor_sepia_filter.png")
 
         // 5) Editor — Óptica -> Fisheye with 3D trackball + off-center crosshair on canvas
+        Log.i("PIX_SHOT", "STEP 5 editor fisheye 3D trackball")
         composeRule.onNodeWithText("ÓPTICA").performClick()
         composeRule.onNodeWithText("FISHEYE").performClick()
         composeRule.runOnIdle {
@@ -149,6 +158,7 @@ class PixScreenshotTest {
         saveScreenshot("05_editor_fisheye_3d_trackball.png")
 
         // 6) Editor — Receitas tab with folder strip + live rendered thumbnails
+        Log.i("PIX_SHOT", "STEP 6 editor recipes folders")
         composeRule.onNodeWithText("RECEITAS").performClick()
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.activity.pixViewModel.uiState.value.recipeThumbnails.size >= 3
@@ -157,6 +167,7 @@ class PixScreenshotTest {
         saveScreenshot("06_editor_recipes_folders.png")
 
         // 7) Collage — Cores -> Fundo with photo-derived suggestions + full RGB color picker + Share button
+        Log.i("PIX_SHOT", "STEP 7 collage RGB bg picker")
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.loadCollageForTesting(listOf(portrait, coffee))
         }
@@ -173,6 +184,7 @@ class PixScreenshotTest {
         saveScreenshot("07_collage_rgb_bg_picker.png")
 
         // 8) Settings screen with accent color options
+        Log.i("PIX_SHOT", "STEP 8 settings accents")
         composeRule.runOnIdle {
             composeRule.activity.pixViewModel.navigate(PixDestination.SETTINGS)
         }
@@ -180,5 +192,6 @@ class PixScreenshotTest {
             composeRule.activity.pixViewModel.uiState.value.destination == PixDestination.SETTINGS
         }
         saveScreenshot("08_settings_accents.png")
+        Log.i("PIX_SHOT", "DONE captureAllAppScreens")
     }
 }

@@ -140,6 +140,7 @@ fun FisheyeTrackball3D(
                 }
         ) {
             Canvas(modifier = Modifier.matchParentSize()) {
+                if (size.minDimension <= 2f) return@Canvas
                 val r = size.minDimension * 0.44f
                 val cx = size.width / 2f
                 val cy = size.height / 2f
