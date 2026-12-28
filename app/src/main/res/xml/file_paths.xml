@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="shared_images" path="shared/" />
+    <cache-path name="temp_audio" path="audio/" />
+    <files-path name="app_files" path="." />
+</paths>
