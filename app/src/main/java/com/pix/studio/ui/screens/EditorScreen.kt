@@ -727,7 +727,7 @@ private fun FiltersPanel(
     ) {
         // 6-category strip: CÂMERAS · RETRATO · CINEMA · VINTAGE · SÉPIA · P&B
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(FilterCategory.entries) { cat ->

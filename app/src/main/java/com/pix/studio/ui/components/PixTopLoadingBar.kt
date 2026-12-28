@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.ui.theme.LocalPixAccent
@@ -31,8 +32,10 @@ import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 
 /**
- * Sleek architectural 2.dp top loading indicator shown globally whenever
+ * Sleek architectural 2.5.dp top loading indicator shown globally whenever
  * PIX loads photos, analyzes light, exports, shares, or processes a batch.
+ * The infinite shimmer transition is scoped strictly inside [IndeterminateTopBar]
+ * so zero animation frames run when idle.
  */
 @Composable
 fun PixTopLoadingBar(
@@ -42,17 +45,6 @@ fun PixTopLoadingBar(
 ) {
     val accent = LocalPixAccent.current
     val visible = label != null
-
-    val infiniteTransition = rememberInfiniteTransition(label = "pixTopLoader")
-    val shimmerPos by infiniteTransition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pixTopLoaderPos"
-    )
 
     AnimatedVisibility(
         visible = visible,
@@ -65,28 +57,22 @@ fun PixTopLoadingBar(
                 .fillMaxWidth()
                 .background(PixColors.Void.copy(alpha = 0.94f))
         ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-            ) {
-                drawRect(color = PixColors.HairlineStrong)
-                if (progress != null) {
+            if (progress != null) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                ) {
+                    drawRect(color = PixColors.HairlineStrong)
                     val clamped = progress.coerceIn(0f, 1f)
                     drawRect(
                         color = accent.foreground,
                         topLeft = Offset.Zero,
                         size = Size(size.width * clamped, size.height)
                     )
-                } else {
-                    val segW = size.width * 0.34f
-                    val startX = shimmerPos * size.width
-                    drawRect(
-                        color = accent.foreground,
-                        topLeft = Offset(startX, 0f),
-                        size = Size(segW, size.height)
-                    )
                 }
+            } else {
+                IndeterminateTopBar(accentColor = accent.foreground)
             }
             Row(
                 modifier = Modifier
@@ -113,5 +99,33 @@ fun PixTopLoadingBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun IndeterminateTopBar(accentColor: Color) {
+    val infiniteTransition = rememberInfiniteTransition(label = "pixTopLoader")
+    val shimmerPos by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pixTopLoaderPos"
+    )
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+    ) {
+        drawRect(color = PixColors.HairlineStrong)
+        val segW = size.width * 0.34f
+        val startX = shimmerPos * size.width
+        drawRect(
+            color = accentColor,
+            topLeft = Offset(startX, 0f),
+            size = Size(segW, size.height)
+        )
     }
 }

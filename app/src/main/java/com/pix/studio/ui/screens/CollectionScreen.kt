@@ -198,7 +198,7 @@ fun CollectionScreen(
         // --- Format Filter Text Tabs ---
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(PhotoFormatFilter.entries) { filter ->
