@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Tune
@@ -233,7 +233,7 @@ fun StudioHomeScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "EDITOR GPU + IA OFFLINE",
+                                    text = "EDITOR GPU · COR & FILTROS",
                                     color = PixColors.Champagne,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -320,20 +320,20 @@ fun StudioHomeScreen(
                     ) {
                         Column {
                             Icon(
-                                imageVector = if (hasActivePhoto) Icons.Rounded.Tune else Icons.Rounded.AutoAwesome,
+                                imageVector = if (hasActivePhoto) Icons.Rounded.Tune else Icons.Rounded.BookmarkBorder,
                                 contentDescription = null,
                                 tint = PixColors.Champagne,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = if (hasActivePhoto) "Continuar" else "IA Offline",
+                                text = if (hasActivePhoto) "Continuar" else "Receitas",
                                 color = PixColors.TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (hasActivePhoto) "Voltar ao ajuste" else "Foco & detecção",
+                                text = if (hasActivePhoto) "Voltar ao ajuste" else "${recipes.size} estilos prontos",
                                 color = PixColors.TextSecondary,
                                 fontSize = 11.sp
                             )

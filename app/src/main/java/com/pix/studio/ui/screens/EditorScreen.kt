@@ -42,10 +42,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Camera
-import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -73,9 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,7 +84,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.PixUiState
-import com.pix.studio.ai.DetectedSubject
 import com.pix.studio.feedback.AsmrFeedbackEngine
 import com.pix.studio.model.AdjustTool
 import com.pix.studio.model.BokehMode
@@ -109,7 +105,6 @@ private enum class EditorTab(val label: String, val icon: ImageVector) {
     ADJUST("Ajustes", Icons.Rounded.Tune),
     HSL("HSL", Icons.Rounded.ColorLens),
     OPTICS("Óptica", Icons.Rounded.Camera),
-    AI("IA", Icons.Rounded.AutoAwesome),
     RECIPES("Receitas", Icons.Rounded.BookmarkBorder)
 }
 
@@ -132,11 +127,7 @@ fun EditorScreen(
     onSendToCollage: () -> Unit,
     onUpdateEdit: ((EditState) -> EditState, Boolean) -> Unit,
     onCommitEdit: () -> Unit,
-    onRunAi: (Boolean) -> Unit,
     onAutoEnhance: () -> Unit,
-    onApplyAiSuggestion: () -> Unit,
-    onFocusObject: (DetectedSubject) -> Unit,
-    onToggleAiOverlay: () -> Unit,
     onSaveRecipe: (String, String) -> Unit,
     onApplyRecipe: (Recipe) -> Unit,
     onDeleteRecipe: (String) -> Unit,
@@ -223,7 +214,7 @@ fun EditorScreen(
             }
         }
 
-        // --- Upper Viewing Canvas (press & hold to compare Original, tap to focus Bokeh / AI object) ---
+        // --- Upper Viewing Canvas (press & hold to compare Original, tap to focus Bokeh) ---
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -240,7 +231,7 @@ fun EditorScreen(
                     modifier = Modifier
                         .aspectRatio(bmpAspect, matchHeightConstraintsFirst = true)
                         .clip(RoundedCornerShape(16.dp))
-                        .pointerInput(uiState.editState.bokehMode, uiState.showAiOverlay, uiState.aiResult) {
+                        .pointerInput(uiState.editState.bokehMode) {
                             detectTapGestures(
                                 onPress = {
                                     tryAwaitRelease()
@@ -251,20 +242,11 @@ fun EditorScreen(
                                     showOriginal = true
                                 },
                                 onTap = { offset ->
-                                    val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                    val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                                    // Check if tapping a detected AI object box first
-                                    val hit = if (uiState.showAiOverlay) {
-                                        uiState.aiResult?.detectedObjects?.firstOrNull { obj ->
-                                            nx in obj.boundsNormalized.left..obj.boundsNormalized.right &&
-                                                ny in obj.boundsNormalized.top..obj.boundsNormalized.bottom
-                                        }
-                                    } else null
-                                    if (hit != null) {
-                                        onFocusObject(hit)
-                                    } else if (uiState.editState.bokehMode == BokehMode.RADIAL ||
+                                    if (uiState.editState.bokehMode == BokehMode.RADIAL ||
                                         uiState.editState.bokehMode == BokehMode.TILT_SHIFT
                                     ) {
+                                        val nx = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        val ny = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
                                         feedback.playPolaroidSnap()
                                         onUpdateEdit(
                                             { it.copy(bokehFocusX = nx, bokehFocusY = ny) },
@@ -285,7 +267,7 @@ fun EditorScreen(
                     // Interactive Focus Reticle when in Radial / Tilt-Shift Bokeh
                     if (activeTab == EditorTab.OPTICS &&
                         opticsSubTab == OpticsSubTab.BOKEH &&
-                        (uiState.editState.bokehMode == BokehMode.RADIAL || uiState.editState.bokehMode == BokehMode.TILT_SHIFT) &&
+                        uiState.editState.bokehMode != BokehMode.OFF &&
                         !showOriginal
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -306,28 +288,8 @@ fun EditorScreen(
                         }
                     }
 
-                    // Offline AI Object Detection Overlay Boxes
-                    if (uiState.showAiOverlay && uiState.aiResult != null && !showOriginal) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            uiState.aiResult.detectedObjects.forEach { obj ->
-                                val b = obj.boundsNormalized
-                                val left = b.left * size.width
-                                val top = b.top * size.height
-                                val w = (b.right - b.left) * size.width
-                                val h = (b.bottom - b.top) * size.height
-                                drawRoundRect(
-                                    color = PixColors.Champagne.copy(alpha = 0.88f),
-                                    topLeft = Offset(left, top),
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                                    style = Stroke(width = 1.8.dp.toPx())
-                                )
-                            }
-                        }
-                    }
-
                     // "ORIGINAL" indicator badge on long press
-                    androidx.compose.animation.AnimatedVisibility(
+                    AnimatedVisibility(
                         visible = showOriginal,
                         enter = fadeIn(tween(120)),
                         exit = fadeOut(tween(120)),
@@ -369,7 +331,6 @@ fun EditorScreen(
                 .navigationBarsPadding()
                 .padding(top = 12.dp, bottom = 6.dp)
         ) {
-            // Subtle handle bar
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -380,7 +341,6 @@ fun EditorScreen(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Active panel content
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -421,6 +381,7 @@ fun EditorScreen(
                             editState = uiState.editState,
                             selectedTool = selectedAdjustTool,
                             feedback = feedback,
+                            onAutoEnhance = onAutoEnhance,
                             onSelectTool = {
                                 selectedAdjustTool = it
                                 feedback.playUiPop()
@@ -457,28 +418,12 @@ fun EditorScreen(
                         EditorTab.OPTICS -> OpticsPanel(
                             editState = uiState.editState,
                             subTab = opticsSubTab,
-                            hasAiMask = uiState.aiResult?.subjectMaskBitmap != null,
                             feedback = feedback,
                             onSelectSubTab = {
                                 opticsSubTab = it
                                 feedback.playUiPop()
                             },
                             onUpdateEdit = onUpdateEdit,
-                            onCommit = onCommitEdit,
-                            onTriggerAiForBokeh = { onRunAi(true) }
-                        )
-
-                        EditorTab.AI -> OfflineAiPanel(
-                            uiState = uiState,
-                            feedback = feedback,
-                            onRunAi = { onRunAi(false) },
-                            onAutoEnhance = onAutoEnhance,
-                            onApplySuggestion = onApplyAiSuggestion,
-                            onToggleOverlay = onToggleAiOverlay,
-                            onFocusObject = onFocusObject,
-                            onSubjectPopChange = { pop ->
-                                onUpdateEdit({ it.copy(aiSubjectPop = pop) }, false)
-                            },
                             onCommit = onCommitEdit
                         )
 
@@ -494,11 +439,11 @@ fun EditorScreen(
                 }
             }
 
-            // Bottom 6-tab One UI 9 Navigation Bar
+            // Bottom 5-tab One UI 9 Navigation Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -516,7 +461,7 @@ fun EditorScreen(
                                 activeTab = tab
                                 feedback.playUiPop()
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
@@ -529,7 +474,7 @@ fun EditorScreen(
                         Text(
                             text = tab.label,
                             color = tint,
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         )
                     }
@@ -716,6 +661,7 @@ private fun AdjustPanel(
     editState: EditState,
     selectedTool: AdjustTool,
     feedback: AsmrFeedbackEngine,
+    onAutoEnhance: () -> Unit,
     onSelectTool: (AdjustTool) -> Unit,
     onValueChange: (AdjustTool, Float) -> Unit,
     onCommit: () -> Unit
@@ -726,8 +672,38 @@ private fun AdjustPanel(
     ) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 8.dp)
+            contentPadding = PaddingValues(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PixColors.ChampagneSoft)
+                        .border(0.75.dp, PixColors.Champagne.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .clickable { onAutoEnhance() }
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoFixHigh,
+                            contentDescription = "Auto",
+                            tint = PixColors.Champagne,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Auto",
+                            color = PixColors.Champagne,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             items(AdjustTool.entries, key = { it.id }) { tool ->
                 val selected = tool == selectedTool
                 val modified = abs(tool.get(editState) - tool.defaultValue) > 0.005f
@@ -793,7 +769,6 @@ private fun HslPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 8 hue band dots
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -828,7 +803,6 @@ private fun HslPanel(
             }
         }
 
-        // Axis selector chips
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -873,12 +847,10 @@ private fun HslPanel(
 private fun OpticsPanel(
     editState: EditState,
     subTab: OpticsSubTab,
-    hasAiMask: Boolean,
     feedback: AsmrFeedbackEngine,
     onSelectSubTab: (OpticsSubTab) -> Unit,
     onUpdateEdit: ((EditState) -> EditState, Boolean) -> Unit,
-    onCommit: () -> Unit,
-    onTriggerAiForBokeh: () -> Unit
+    onCommit: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -902,24 +874,20 @@ private fun OpticsPanel(
             OpticsSubTab.BOKEH -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BokehMode.entries.forEach { mode ->
                         StudioToggleChip(
                             label = mode.label,
                             active = editState.bokehMode == mode,
                             onClick = {
-                                if (mode == BokehMode.AI_SUBJECT && !hasAiMask) {
-                                    onTriggerAiForBokeh()
-                                } else {
-                                    feedback.playPolaroidSnap()
-                                    onUpdateEdit({
-                                        it.copy(
-                                            bokehMode = mode,
-                                            bokehStrength = if (mode != BokehMode.OFF && it.bokehStrength < 0.1f) 0.48f else it.bokehStrength
-                                        )
-                                    }, true)
-                                }
+                                feedback.playPolaroidSnap()
+                                onUpdateEdit({
+                                    it.copy(
+                                        bokehMode = mode,
+                                        bokehStrength = if (mode != BokehMode.OFF && it.bokehStrength < 0.1f) 0.50f else it.bokehStrength
+                                    )
+                                }, true)
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -1025,146 +993,6 @@ private fun OpticsPanel(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun OfflineAiPanel(
-    uiState: PixUiState,
-    feedback: AsmrFeedbackEngine,
-    onRunAi: () -> Unit,
-    onAutoEnhance: () -> Unit,
-    onApplySuggestion: () -> Unit,
-    onToggleOverlay: () -> Unit,
-    onFocusObject: (DetectedSubject) -> Unit,
-    onSubjectPopChange: (Float) -> Unit,
-    onCommit: () -> Unit
-) {
-    val result = uiState.aiResult
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(PixColors.ChampagneSoft)
-                    .border(0.75.dp, PixColors.Champagne.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                    .clickable(enabled = !uiState.isAnalyzingAi) { onRunAi() }
-                    .padding(vertical = 12.dp, horizontal = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (uiState.isAnalyzingAi) {
-                        CircularProgressIndicator(
-                            color = PixColors.Champagne,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.CenterFocusStrong,
-                            contentDescription = null,
-                            tint = PixColors.Champagne,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Text(
-                        text = if (result == null) "Detectar Objetos" else "Reanalisar",
-                        color = PixColors.Champagne,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(PixColors.Card)
-                    .border(0.75.dp, PixColors.Hairline, RoundedCornerShape(16.dp))
-                    .clickable(enabled = !uiState.isAnalyzingAi) { onAutoEnhance() }
-                    .padding(vertical = 12.dp, horizontal = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = PixColors.Pearl,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Auto Melhorar",
-                        color = PixColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        if (result != null) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    StudioToggleChip(
-                        label = "Sugestão: ${result.suggestedFilterName}",
-                        active = true,
-                        onClick = onApplySuggestion
-                    )
-                }
-                if (result.detectedObjects.isNotEmpty()) {
-                    item {
-                        StudioToggleChip(
-                            label = if (uiState.showAiOverlay) "Ocultar Caixas" else "Mostrar Caixas",
-                            active = uiState.showAiOverlay,
-                            onClick = onToggleOverlay
-                        )
-                    }
-                }
-                items(result.detectedObjects) { obj ->
-                    StudioToggleChip(
-                        label = "Focar: ${obj.label}",
-                        active = false,
-                        onClick = { onFocusObject(obj) }
-                    )
-                }
-            }
-        } else {
-            Text(
-                text = "100% offline no celular · detecta pessoas, objetos e cena para foco automático e cor inteligente.",
-                color = PixColors.TextSecondary,
-                fontSize = 11.sp
-            )
-        }
-
-        AnalogDialSlider(
-            label = "Destaque no Sujeito (IA)",
-            value = uiState.editState.aiSubjectPop,
-            min = 0f,
-            max = 1f,
-            defaultValue = 0f,
-            feedback = feedback,
-            onValueChangeFinished = onCommit,
-            onValueChange = { v ->
-                if (v > 0.05f && result?.subjectMaskBitmap == null && !uiState.isAnalyzingAi) {
-                    onRunAi()
-                }
-                onSubjectPopChange(v)
-            }
-        )
     }
 }
 

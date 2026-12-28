@@ -5,8 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class BokehMode(val label: String) {
     OFF("Desligado"),
-    AI_SUBJECT("IA Auto"),
-    RADIAL("Toque"),
+    RADIAL("Circular"),
     TILT_SHIFT("Tilt-Shift")
 }
 
@@ -101,7 +100,6 @@ data class EditState(
     val bokehFocusY: Float = 0.5f,
     val bokehFocusRadius: Float = 0.24f,
     val bokehTiltAngle: Float = 0f,
-    val aiSubjectPop: Float = 0f,
 
     // Geometry (excluded when saving Recipes)
     val straightenDegrees: Float = 0f,
@@ -143,7 +141,7 @@ data class EditState(
             vignette == 0f && chromaticAberration == 0f &&
             shadowTintStrength == 0f && highlightTintStrength == 0f &&
             fisheyeStrength == 0f && !fisheyeCircular &&
-            bokehMode == BokehMode.OFF && bokehStrength == 0f && aiSubjectPop == 0f &&
+            bokehMode == BokehMode.OFF && bokehStrength == 0f &&
             straightenDegrees == 0f && rotationQuarterTurns == 0 && !flipHorizontal &&
             aspectRatio == CropAspect.ORIGINAL &&
             normalizedHsl().all { it.isNeutral() }

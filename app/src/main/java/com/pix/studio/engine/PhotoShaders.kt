@@ -3,7 +3,7 @@ package com.pix.studio.engine
 /**
  * Pure OpenGL ES 3.00 (#version 300 es) GLSL shaders for the PIX 3-pass GPU pipeline:
  *  - Pass 1: Crop, rotation, flip, straighten, radial/circular fisheye, bilateral denoise
- *  - Pass 2: 40-sample Vogel-spiral optical disc bokeh (AI Subject / Radial / Tilt-Shift) + AI Subject Pop
+ *  - Pass 2: 40-sample Vogel-spiral optical disc bokeh (Circular / Tilt-Shift)
  *  - Pass 3: Chromatic aberration, unsharp mask, clarity, white balance, camera filter color science,
  *            tone controls, vibrance/saturation/skin tone, 8-band precision HSL, split toning,
  *            organic film grain, and smooth elliptical vignette.
@@ -168,16 +168,13 @@ object PhotoShaders {
         out vec4 fragColor;
 
         uniform sampler2D uTex;
-        uniform sampler2D uMaskTex;
         uniform vec2 uOutSize;
-        uniform float uHasMask;
-        uniform float uBokehMode; // 0=OFF, 1=AI_SUBJECT, 2=RADIAL, 3=TILT_SHIFT
+        uniform float uBokehMode; // 0=OFF, 1=RADIAL, 2=TILT_SHIFT
         uniform float uBokehStrength;
         uniform float uBokehBloom;
         uniform vec2 uFocusPoint;
         uniform float uFocusRadius;
         uniform float uTiltAngleRad;
-        uniform float uSubjectPop;
 
         float luma(vec3 c) {
             return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -186,17 +183,9 @@ object PhotoShaders {
         float computeCoc(vec2 uv) {
             float aspect = uOutSize.x / max(uOutSize.y, 1.0);
             if (uBokehMode > 0.5 && uBokehMode < 1.5) {
-                if (uHasMask > 0.5) {
-                    float maskVal = texture(uMaskTex, uv).a;
-                    return smoothstep(0.68, 0.14, maskVal);
-                } else {
-                    vec2 d = (uv - uFocusPoint) * vec2(aspect, 1.0);
-                    return smoothstep(uFocusRadius * 0.7, uFocusRadius * 1.9, length(d));
-                }
-            } else if (uBokehMode >= 1.5 && uBokehMode < 2.5) {
                 vec2 d = (uv - uFocusPoint) * vec2(aspect, 1.0);
                 return smoothstep(uFocusRadius * 0.45, uFocusRadius * 1.65, length(d));
-            } else if (uBokehMode >= 2.5) {
+            } else if (uBokehMode >= 1.5) {
                 vec2 d = (uv - uFocusPoint) * vec2(aspect, 1.0);
                 vec2 nrm = vec2(-sin(uTiltAngleRad), cos(uTiltAngleRad));
                 float perp = abs(dot(d, nrm));
@@ -232,26 +221,12 @@ object PhotoShaders {
                         float sl = luma(sc);
                         // Non-linear highlight weighting creates creamy optical bokeh discs
                         float specW = 1.0 + pow(max(sl - 0.15, 0.0), bloomPow) * bloomGain;
-                        // Respect foreground edges in AI mode to prevent background bleed halos
-                        if (uBokehMode < 1.5 && uHasMask > 0.5) {
-                            float sampleMask = texture(uMaskTex, suv).a;
-                            specW *= mix(1.0, 0.12, smoothstep(0.45, 0.85, sampleMask));
-                        }
                         accum += sc * specW;
                         wSum += specW;
                     }
                     vec3 blurred = accum / max(wSum, 0.0001);
                     result = mix(sharp, blurred, smoothstep(0.015, 0.14, coc));
                 }
-            }
-
-            // AI Subject Pop: gently illuminate/accent foreground and calm background
-            if (uSubjectPop > 0.005 && uHasMask > 0.5) {
-                float m = texture(uMaskTex, vUv).a;
-                float fgFactor = 1.0 + uSubjectPop * 0.14;
-                float bgFactor = 1.0 - uSubjectPop * 0.22;
-                float toneMult = mix(bgFactor, fgFactor, smoothstep(0.25, 0.78, m));
-                result *= toneMult;
             }
 
             fragColor = vec4(clamp(result, vec3(0.0), vec3(1.0)), 1.0);

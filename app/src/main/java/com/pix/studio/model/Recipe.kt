@@ -154,9 +154,8 @@ class RecipeRepository(context: Context) {
                     exposure = 0.05f,
                     highlights = -0.15f,
                     skinTone = 0.08f,
-                    bokehMode = BokehMode.AI_SUBJECT,
+                    bokehMode = BokehMode.RADIAL,
                     bokehStrength = 0.42f,
-                    aiSubjectPop = 0.18f,
                     grain = 0.10f
                 )
             ),

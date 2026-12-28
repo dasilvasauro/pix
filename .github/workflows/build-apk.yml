@@ -1,4 +1,4 @@
-name: Build PIX APK
+name: Test & Build PIX APK
 
 on:
   push:
@@ -8,8 +8,104 @@ on:
   workflow_dispatch:
 
 jobs:
+  unit-tests:
+    name: JVM Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Verify Android SDK & Accept Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          if [ -d "$SDK_ROOT/cmdline-tools/latest/bin" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Upload Unit Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PIX-Unit-Test-Report
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 30
+
+  instrumented-tests:
+    name: Android Emulator Tests (GPU + Polaroids + UI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Verify Android SDK & Accept Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          if [ -d "$SDK_ROOT/cmdline-tools/latest/bin" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Enable KVM Group Permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Instrumented Tests on Android 14 Emulator
+        uses: reactivecircus/android-emulator-runner@v3
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          gpu: swiftshader_indirect
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle connectedDebugAndroidTest --no-daemon --stacktrace
+
+      - name: Upload Android Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PIX-Emulator-Test-Report
+          path: app/build/reports/androidTests/connected/
+          retention-days: 30
+
   build-apk:
     name: Compile & Sign PIX Release APK
+    needs: [unit-tests, instrumented-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -30,11 +126,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           if [ -d "$SDK_ROOT/cmdline-tools/latest/bin" ]; then
             yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
           fi
-          ls -la "$SDK_ROOT" || true
-          ls -la "$SDK_ROOT/platforms" || true
-          ls -la "$SDK_ROOT/build-tools" || true
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -42,7 +134,6 @@ jobs:
           gradle-version: '8.9'
 
       - name: Configure Signing Keystore
-        id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -50,14 +141,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Using repository secret keystore."
             echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/pix-release.jks"
             echo "KEYSTORE_PATH=${{ runner.temp }}/pix-release.jks" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "Generating ephemeral release keystore for direct APK installation."
             keytool -genkeypair -v \
               -keystore "${{ runner.temp }}/pix-release.jks" \
               -alias "pixstudio" \
@@ -79,13 +168,13 @@ jobs:
       - name: Package APK Artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/PIX-v1.0.0.apk
-          ls -lh dist/PIX-v1.0.0.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/PIX-v1.1.0.apk
+          ls -lh dist/PIX-v1.1.0.apk
 
       - name: Upload PIX APK
         uses: actions/upload-artifact@v4
         with:
           name: PIX-APK
-          path: dist/PIX-v1.0.0.apk
+          path: dist/PIX-v1.1.0.apk
           retention-days: 90
           if-no-files-found: error

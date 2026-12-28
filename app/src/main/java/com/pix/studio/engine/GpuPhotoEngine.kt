@@ -46,20 +46,24 @@ class GpuPhotoEngine {
     private var initialized = false
     private var eglFailed = false
 
+    @Volatile
+    var lastShaderError: String? = null
+        private set
+
+    val isUsingGpu: Boolean
+        get() = initialized && !eglFailed
+
     private var prog1 = 0
     private var prog2 = 0
     private var prog3 = 0
     private var vao = 0
     private var vbo = 0
 
-    // Cached source and mask textures
+    // Cached source texture
     private var sourceTex = 0
     private var cachedSourceId = -1
     private var cachedSourceW = 0
     private var cachedSourceH = 0
-
-    private var maskTex = 0
-    private var cachedMaskId = -1
 
     // Intermediate FBOs
     private var fbo1 = 0
@@ -75,7 +79,6 @@ class GpuPhotoEngine {
 
     suspend fun render(
         source: Bitmap,
-        mask: Bitmap?,
         state: EditState,
         maxDimension: Int = 1280
     ): Bitmap = withContext(glDispatcher) {
@@ -90,8 +93,9 @@ class GpuPhotoEngine {
                 eglFailed = true
                 return@withContext cpuFallback(source, state, maxDimension)
             }
-            renderGl(source, mask, state, maxDimension)
-        } catch (_: Throwable) {
+            renderGl(source, state, maxDimension)
+        } catch (t: Throwable) {
+            lastShaderError = t.message ?: t::class.java.simpleName
             cpuFallback(source, state, maxDimension)
         }
     }
@@ -108,8 +112,9 @@ class GpuPhotoEngine {
         try {
             if (!initialized) initEglAndPrograms()
             if (!initialized) return@withContext cpuFallback(source, state, size)
-            renderGl(source, null, state, size)
-        } catch (_: Throwable) {
+            renderGl(source, state, size)
+        } catch (t: Throwable) {
+            lastShaderError = t.message ?: t::class.java.simpleName
             cpuFallback(source, state, size)
         }
     }
@@ -194,7 +199,6 @@ class GpuPhotoEngine {
 
     private fun renderGl(
         source: Bitmap,
-        mask: Bitmap?,
         state: EditState,
         maxDimension: Int
     ): Bitmap {
@@ -202,7 +206,6 @@ class GpuPhotoEngine {
 
         val (outW, outH) = computeOutputSize(source.width, source.height, state, maxDimension)
         ensureSourceTexture(source)
-        ensureMaskTexture(mask)
         ensureFbos(outW, outH)
 
         GLES30.glViewport(0, 0, outW, outH)
@@ -224,22 +227,17 @@ class GpuPhotoEngine {
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog1, "uDenoise"), state.denoise)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
-        // --- Pass 2: Optical Bokeh & AI Subject Pop ---
+        // --- Pass 2: Optical Bokeh (Circular / Tilt-Shift) ---
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo2)
         GLES30.glUseProgram(prog2)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex1)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(prog2, "uTex"), 0)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (mask != null && maskTex != 0) maskTex else tex1)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(prog2, "uMaskTex"), 1)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(prog2, "uOutSize"), outW.toFloat(), outH.toFloat())
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(prog2, "uHasMask"), if (mask != null && maskTex != 0) 1f else 0f)
         val bokehModeFloat = when (state.bokehMode) {
             BokehMode.OFF -> 0f
-            BokehMode.AI_SUBJECT -> 1f
-            BokehMode.RADIAL -> 2f
-            BokehMode.TILT_SHIFT -> 3f
+            BokehMode.RADIAL -> 1f
+            BokehMode.TILT_SHIFT -> 2f
         }
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog2, "uBokehMode"), bokehModeFloat)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog2, "uBokehStrength"), state.bokehStrength)
@@ -247,7 +245,6 @@ class GpuPhotoEngine {
         GLES30.glUniform2f(GLES30.glGetUniformLocation(prog2, "uFocusPoint"), state.bokehFocusX, state.bokehFocusY)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog2, "uFocusRadius"), state.bokehFocusRadius)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(prog2, "uTiltAngleRad"), (state.bokehTiltAngle * PI / 180.0).toFloat())
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(prog2, "uSubjectPop"), state.aiSubjectPop)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
         // --- Pass 3: Color Science, HSL, Detail, Grain & Vignette ---
@@ -389,18 +386,6 @@ class GpuPhotoEngine {
         cachedSourceH = bitmap.height
     }
 
-    private fun ensureMaskTexture(mask: Bitmap?) {
-        if (mask == null) return
-        val id = System.identityHashCode(mask)
-        if (maskTex != 0 && cachedMaskId == id) return
-        if (maskTex == 0) {
-            maskTex = createTexture()
-        }
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, maskTex)
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, mask, 0)
-        cachedMaskId = id
-    }
-
     private fun ensureFbos(w: Int, h: Int) {
         if (fbo1 != 0 && fboW == w && fboH == h) return
         deleteFbos()
@@ -463,6 +448,7 @@ class GpuPhotoEngine {
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
         if (status[0] == 0) {
+            lastShaderError = "Program link error: ${GLES30.glGetProgramInfoLog(prog)}"
             GLES30.glDeleteProgram(prog)
             return 0
         }
@@ -476,6 +462,8 @@ class GpuPhotoEngine {
         val status = IntArray(1)
         GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, status, 0)
         if (status[0] == 0) {
+            val label = if (type == GLES30.GL_VERTEX_SHADER) "Vertex" else "Fragment"
+            lastShaderError = "$label shader compile error: ${GLES30.glGetShaderInfoLog(s)}"
             GLES30.glDeleteShader(s)
             return 0
         }
@@ -506,7 +494,7 @@ class GpuPhotoEngine {
                 if (initialized && eglDisplay != EGL14.EGL_NO_DISPLAY) {
                     EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
                     deleteFbos()
-                    val texs = intArrayOf(sourceTex, maskTex).filter { it != 0 }.toIntArray()
+                    val texs = intArrayOf(sourceTex).filter { it != 0 }.toIntArray()
                     if (texs.isNotEmpty()) GLES30.glDeleteTextures(texs.size, texs, 0)
                     if (vao != 0) GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
                     if (vbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)

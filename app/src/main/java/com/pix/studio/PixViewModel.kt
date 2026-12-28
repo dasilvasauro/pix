@@ -5,15 +5,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.pix.studio.ai.AiAnalysisResult
-import com.pix.studio.ai.DetectedSubject
-import com.pix.studio.ai.OfflineAiAnalyzer
 import com.pix.studio.collage.CollageRenderer
 import com.pix.studio.collage.ColorPaletteExtractor
+import com.pix.studio.engine.AutoEnhanceAnalyzer
 import com.pix.studio.engine.GpuPhotoEngine
 import com.pix.studio.feedback.AsmrFeedbackEngine
-import com.pix.studio.model.BokehMode
-import com.pix.studio.model.CameraFilters
 import com.pix.studio.model.CaptionFontStyle
 import com.pix.studio.model.CollageAspect
 import com.pix.studio.model.CollageItem
@@ -55,9 +51,6 @@ data class PixUiState(
     val canRedo: Boolean = false,
     val isLoadingImage: Boolean = false,
     val isExporting: Boolean = false,
-    val isAnalyzingAi: Boolean = false,
-    val aiResult: AiAnalysisResult? = null,
-    val showAiOverlay: Boolean = false,
 
     // Recipes
     val recipes: List<Recipe> = emptyList(),
@@ -77,7 +70,6 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     val feedback = AsmrFeedbackEngine(application)
     val collageRenderer = CollageRenderer(application)
     private val gpuEngine = GpuPhotoEngine()
-    private val aiAnalyzer = OfflineAiAnalyzer()
     private val recipeRepository = RecipeRepository(application)
 
     private val _uiState = MutableStateFlow(
@@ -135,9 +127,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isLoadingImage = true,
                     destination = PixDestination.EDITOR,
-                    pendingRecipeToApply = null,
-                    aiResult = null,
-                    showAiOverlay = false
+                    pendingRecipeToApply = null
                 )
             }
             val bmp = ImageIo.loadBitmapWithExif(getApplication(), uri, maxDimension = 2560)
@@ -252,16 +242,38 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         showMessage("Ajustes restaurados")
     }
 
+    fun applyAutoEnhance() {
+        val source = _uiState.value.sourceBitmap ?: return
+        viewModelScope.launch {
+            val deltas = withContext(Dispatchers.Default) {
+                AutoEnhanceAnalyzer.analyze(source)
+            }
+            feedback.playShutter()
+            updateEditState({ cur ->
+                cur.copy(
+                    exposure = deltas.exposure,
+                    contrast = deltas.contrast,
+                    highlights = deltas.highlights,
+                    shadows = deltas.shadows,
+                    temperature = deltas.temperature,
+                    tint = deltas.tint,
+                    clarity = deltas.clarity,
+                    sharpness = deltas.sharpness,
+                    vibrance = deltas.vibrance
+                )
+            }, commitHistory = true)
+            showMessage("Auto-equilíbrio aplicado")
+        }
+    }
+
     private fun scheduleRender(immediate: Boolean = false) {
         val source = _uiState.value.sourceBitmap ?: return
         renderJob?.cancel()
         renderJob = viewModelScope.launch {
             if (!immediate) delay(16)
-            val st = _uiState.value
             val rendered = gpuEngine.render(
                 source = source,
-                mask = st.aiResult?.subjectMaskBitmap,
-                state = st.editState,
+                state = _uiState.value.editState,
                 maxDimension = 1200
             )
             _uiState.update { it.copy(previewBitmap = rendered) }
@@ -272,117 +284,14 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         thumbJob?.cancel()
         thumbJob = viewModelScope.launch {
             val map = LinkedHashMap<String, Bitmap>()
-            for (preset in CameraFilters.ALL) {
+            for (preset in com.pix.studio.model.CameraFilters.ALL) {
                 val thumb = gpuEngine.renderThumbnail(source, preset, size = 152)
                 map[preset.id] = thumb
-                if (map.size % 3 == 0 || map.size == CameraFilters.ALL.size) {
+                if (map.size % 3 == 0 || map.size == com.pix.studio.model.CameraFilters.ALL.size) {
                     _uiState.update { it.copy(filterThumbnails = map.toMap()) }
                 }
             }
         }
-    }
-
-    // --- Offline AI ---
-
-    fun runOfflineAiAnalysis(autoEnableBokeh: Boolean = false) {
-        val source = _uiState.value.sourceBitmap ?: return
-        if (_uiState.value.isAnalyzingAi) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isAnalyzingAi = true) }
-            feedback.playUiPop()
-            val result = aiAnalyzer.analyze(source)
-            _uiState.update { current ->
-                val updatedEdit = if (autoEnableBokeh) {
-                    current.editState.copy(
-                        bokehMode = BokehMode.AI_SUBJECT,
-                        bokehStrength = current.editState.bokehStrength.coerceAtLeast(0.52f)
-                    )
-                } else current.editState
-                current.copy(
-                    isAnalyzingAi = false,
-                    aiResult = result,
-                    showAiOverlay = result.detectedObjects.isNotEmpty() && !autoEnableBokeh,
-                    editState = updatedEdit
-                )
-            }
-            if (autoEnableBokeh) {
-                commitCurrentEdit()
-                scheduleRender(immediate = true)
-            }
-            val msg = when {
-                result.hasPerson -> "Pessoa detectada com IA offline!"
-                result.detectedObjects.isNotEmpty() -> "${result.detectedObjects.size} objeto(s) detectado(s) offline!"
-                result.sceneLabels.isNotEmpty() -> "Cena: ${result.sceneLabels.first()}"
-                else -> "Análise concluída — Auto-ajuste pronto."
-            }
-            showMessage(msg)
-        }
-    }
-
-    fun applyAiAutoEnhance() {
-        val existing = _uiState.value.aiResult
-        if (existing != null) {
-            applyAutoEnhanceDeltas(existing)
-            return
-        }
-        val source = _uiState.value.sourceBitmap ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isAnalyzingAi = true) }
-            val result = aiAnalyzer.analyze(source)
-            _uiState.update { it.copy(isAnalyzingAi = false, aiResult = result) }
-            applyAutoEnhanceDeltas(result)
-        }
-    }
-
-    private fun applyAutoEnhanceDeltas(result: AiAnalysisResult) {
-        val d = result.autoEnhanceDeltas
-        feedback.playShutter()
-        updateEditState({ cur ->
-            cur.copy(
-                exposure = d.exposure,
-                contrast = d.contrast,
-                highlights = d.highlights,
-                shadows = d.shadows,
-                temperature = d.temperature,
-                tint = d.tint,
-                clarity = d.clarity,
-                sharpness = d.sharpness,
-                vibrance = d.vibrance
-            )
-        }, commitHistory = true)
-        showMessage("Auto Melhoria aplicada offline")
-    }
-
-    fun applyAiSuggestedFilter() {
-        val suggestion = _uiState.value.aiResult ?: return
-        val preset = CameraFilters.findById(suggestion.suggestedFilterId)
-        feedback.playShutter()
-        updateEditState({
-            it.copy(filterId = preset.id, filterStrength = preset.defaultStrength)
-        }, commitHistory = true)
-        showMessage("Filtro ${preset.name} aplicado")
-    }
-
-    fun focusOnDetectedObject(subject: DetectedSubject) {
-        feedback.playPolaroidSnap()
-        updateEditState({
-            it.copy(
-                bokehMode = BokehMode.RADIAL,
-                bokehFocusX = subject.boundsNormalized.centerX(),
-                bokehFocusY = subject.boundsNormalized.centerY(),
-                bokehFocusRadius = maxOf(
-                    subject.boundsNormalized.width(),
-                    subject.boundsNormalized.height()
-                ) * 0.62f,
-                bokehStrength = it.bokehStrength.coerceAtLeast(0.50f)
-            )
-        }, commitHistory = true)
-        showMessage("Foco em: ${subject.label}")
-    }
-
-    fun toggleAiOverlay() {
-        feedback.playUiPop()
-        _uiState.update { it.copy(showAiOverlay = !it.showAiOverlay) }
     }
 
     // --- Recipes ---
@@ -431,11 +340,9 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
             feedback.playShutter()
-            val st = _uiState.value
             val fullRes = gpuEngine.render(
                 source = source,
-                mask = st.aiResult?.subjectMaskBitmap,
-                state = st.editState,
+                state = _uiState.value.editState,
                 maxDimension = 3200
             )
             val uri = ImageIo.saveToGallery(getApplication(), fullRes, prefix = "PIX")
@@ -455,11 +362,9 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         val source = _uiState.value.sourceBitmap ?: return
         viewModelScope.launch {
             feedback.playPolaroidSnap()
-            val st = _uiState.value
             val rendered = gpuEngine.render(
                 source = source,
-                mask = st.aiResult?.subjectMaskBitmap,
-                state = st.editState,
+                state = _uiState.value.editState,
                 maxDimension = 1800
             )
             addBitmapsToCollage(listOf(rendered))
@@ -498,7 +403,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         )
         val newItems = bitmaps.mapIndexed { i, bmp ->
             val idx = baseIndex + i
-            val offset = (idx % 4)
+            val offset = idx % 4
             val initX = when {
                 baseIndex == 0 && bitmaps.size == 1 -> 0.5f
                 else -> 0.34f + (offset % 2) * 0.32f
@@ -677,7 +582,6 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         gpuEngine.release()
-        aiAnalyzer.close()
         feedback.release()
     }
 }
