@@ -52,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -244,6 +245,7 @@ fun CollageScreen(
                         .aspectRatio(collageState.aspect.ratio, matchHeightConstraintsFirst = true)
                         .background(Color(collageState.backgroundColorArgb), RectangleShape)
                         .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
+                        .clipToBounds()
                         .pointerInput(sortedItems) {
                             detectTapGestures { tapOffset ->
                                 val cw = size.width.toFloat()
@@ -274,7 +276,8 @@ fun CollageScreen(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawIntoCanvas { canvas ->
                             val nc = canvas.nativeCanvas
-                            nc.drawColor(collageState.backgroundColorArgb)
+                            nc.save()
+                            nc.clipRect(0f, 0f, size.width, size.height)
                             sortedItems.forEach { item ->
                                 renderer.drawCollageItem(
                                     canvas = nc,
@@ -284,6 +287,7 @@ fun CollageScreen(
                                     isSelected = item.id == collageState.selectedItemId
                                 )
                             }
+                            nc.restore()
                         }
                     }
                 }
@@ -302,7 +306,7 @@ fun CollageScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(252.dp)
+                    .height(272.dp)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 AnimatedContent(
