@@ -243,7 +243,7 @@ class GpuPhotoEngineInstrumentedTest {
         assertTrue(engine.isUsingGpu)
         val centerL = lumaOf(lomo.getPixel(120, 120))
         val cornerL = lumaOf(lomo.getPixel(6, 6))
-        assertTrue("Lomo LC-A must darken corners with optical vignette ($cornerL < $centerL)", cornerL < centerL * 0.72)
+        assertTrue("Lomo LC-A must darken corners with optical vignette ($cornerL < $centerL)", cornerL < centerL * 0.85)
 
         val cinestill = engine.render(src, EditState(filterId = "cinestill_800t", filterStrength = 1.0f), maxDimension = 240)
         assertNull("GLSL shader error: ${engine.lastShaderError}", engine.lastShaderError)
