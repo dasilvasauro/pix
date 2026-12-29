@@ -1,5 +1,6 @@
 package com.pix.studio.util
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -89,6 +92,27 @@ object ImageIo {
         }
     }
 
+    /**
+     * Reads capture timestamp from EXIF metadata if present.
+     */
+    suspend fun extractPhotoDateMillis(context: Context, uri: Uri): Long? = withContext(Dispatchers.IO) {
+        try {
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                    ?: exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED)
+                    ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+            } ?: return@withContext null
+
+            val clean = raw.trim()
+            if (clean.isEmpty() || clean.startsWith("0000")) return@withContext null
+            val parser = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+            parser.parse(clean)?.time
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun saveToGallery(
         context: Context,
         bitmap: Bitmap,
@@ -123,25 +147,45 @@ object ImageIo {
         }
     }
 
-    suspend fun shareBitmap(context: Context, bitmap: Bitmap) {
+    /**
+     * Shares a bitmap safely via FileProvider + ClipData URI permission grant + Activity NEW_TASK.
+     */
+    suspend fun shareBitmap(context: Context, bitmap: Bitmap): Boolean {
         val shareUri = withContext(Dispatchers.IO) {
             try {
                 val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                // Clean up older temp share files (> 60 minutes)
+                val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+                dir.listFiles()?.forEach { f ->
+                    if (f.lastModified() < cutoff) f.delete()
+                }
                 val file = File(dir, "PIX_share_${System.currentTimeMillis()}.jpg")
                 FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
                 }
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             } catch (_: Exception) {
                 null
             }
-        } ?: return
+        } ?: return false
 
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
-            putExtra(Intent.EXTRA_STREAM, shareUri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return withContext(Dispatchers.Main) {
+            try {
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"
+                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                    clipData = ClipData.newRawUri("PIX", shareUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(sendIntent, "Compartilhar com PIX").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(chooser)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
-        context.startActivity(Intent.createChooser(intent, "Compartilhar com PIX"))
     }
 }

@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -32,17 +34,19 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.feedback.AsmrFeedbackEngine
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Pure AMOLED straight-line analog dial slider synced to the active Pix accent color.
+ * Center detent uses hysteresis latch + cooldown so the center click NEVER repeats irritably.
  */
 @Composable
 fun AnalogDialSlider(
@@ -67,6 +71,8 @@ fun AnalogDialSlider(
 
     var widthPx by remember { mutableFloatStateOf(1f) }
     var lastDetent by remember { mutableIntStateOf(0) }
+    var inZeroLatch by remember { mutableStateOf(abs(value - defaultValue) < 0.005f) }
+    var lastZeroPlayMs by remember { mutableLongStateOf(0L) }
 
     val range = (max - min).coerceAtLeast(0.0001f)
     val isModified = abs(value - defaultValue) > 0.005f
@@ -74,6 +80,15 @@ fun AnalogDialSlider(
         targetValue = if (isModified) accentColor else PixColors.TextSecondary,
         label = "dialValueColor"
     )
+
+    fun triggerZeroOnce() {
+        val now = System.currentTimeMillis()
+        if (!inZeroLatch && now - lastZeroPlayMs >= 260L) {
+            lastZeroPlayMs = now
+            feedback.playDialZero()
+        }
+        inZeroLatch = true
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -84,9 +99,10 @@ fun AnalogDialSlider(
             Text(
                 text = label.uppercase(),
                 color = if (isModified) PixColors.TextPrimary else PixColors.TextSecondary,
-                fontFamily = MichromaFont,
-                fontSize = 9.sp,
-                letterSpacing = 1.sp,
+                fontFamily = PixUiFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp,
                 maxLines = 1
             )
 
@@ -99,7 +115,10 @@ fun AnalogDialSlider(
                         shape = RectangleShape
                     )
                     .clickable {
-                        feedback.playDialZero()
+                        if (abs(currentVal - defaultValue) > 0.005f) {
+                            inZeroLatch = false
+                            triggerZeroOnce()
+                        }
                         currentOnChange(defaultValue)
                         currentOnFinish()
                     }
@@ -109,8 +128,9 @@ fun AnalogDialSlider(
                 Text(
                     text = formatValue(value),
                     color = valueTextColor,
-                    fontFamily = MichromaFont,
-                    fontSize = 9.sp
+                    fontFamily = PixUiFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
                 )
             }
         }
@@ -127,7 +147,10 @@ fun AnalogDialSlider(
                 .pointerInput(min, max, defaultValue) {
                     detectTapGestures(
                         onDoubleTap = {
-                            feedback.playDialZero()
+                            if (abs(currentVal - defaultValue) > 0.005f) {
+                                inZeroLatch = false
+                                triggerZeroOnce()
+                            }
                             currentOnChange(defaultValue)
                             currentOnFinish()
                         },
@@ -136,8 +159,9 @@ fun AnalogDialSlider(
                             var raw = min + frac * range
                             if (abs(raw - defaultValue) < range * 0.028f) {
                                 raw = defaultValue
-                                feedback.playDialZero()
+                                triggerZeroOnce()
                             } else {
+                                inZeroLatch = false
                                 feedback.playDialTick(0.85f)
                             }
                             currentOnChange(raw)
@@ -149,6 +173,7 @@ fun AnalogDialSlider(
                     detectHorizontalDragGestures(
                         onDragStart = {
                             lastDetent = (((currentVal - min) / range) * 40f).roundToInt()
+                            inZeroLatch = abs(currentVal - defaultValue) < range * 0.036f
                         },
                         onDragEnd = { currentOnFinish() },
                         onDragCancel = { currentOnFinish() },
@@ -156,22 +181,24 @@ fun AnalogDialSlider(
                             change.consume()
                             val delta = (dragAmount / widthPx) * range * 0.92f
                             var next = (currentVal + delta).coerceIn(min, max)
-                            val wasZero = abs(currentVal - defaultValue) < 0.002f
-                            val snapWindow = range * 0.018f
-                            if (abs(next - defaultValue) < snapWindow && !wasZero) {
+                            val enterSnap = range * 0.020f
+                            val exitSnap = range * 0.036f
+                            val distFromZero = abs(next - defaultValue)
+
+                            if (distFromZero <= enterSnap) {
                                 next = defaultValue
-                                feedback.playDialZero()
+                                triggerZeroOnce()
                                 lastDetent = (((next - min) / range) * 40f).roundToInt()
+                            } else if (inZeroLatch && distFromZero < exitSnap) {
+                                // Still inside center hysteresis zone — suppress all sounds
+                                next = defaultValue
                             } else {
+                                inZeroLatch = false
                                 val newDetent = (((next - min) / range) * 40f).roundToInt()
                                 if (newDetent != lastDetent) {
                                     lastDetent = newDetent
-                                    if (abs(next - defaultValue) < 0.004f) {
-                                        feedback.playDialZero()
-                                    } else {
-                                        val intensity = 0.72f + 0.28f * (abs(next - defaultValue) / range)
-                                        feedback.playDialTick(intensity)
-                                    }
+                                    val intensity = 0.72f + 0.28f * (distFromZero / range)
+                                    feedback.playDialTick(intensity)
                                 }
                             }
                             currentOnChange(next)
@@ -275,9 +302,10 @@ fun StudioTextTab(
         Text(
             text = label.uppercase(),
             color = fg,
-            fontFamily = MichromaFont,
-            fontSize = 8.sp,
-            letterSpacing = 0.7.sp,
+            fontFamily = PixUiFont,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 11.sp,
+            letterSpacing = 0.6.sp,
             maxLines = 1
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -330,8 +358,9 @@ fun StudioToggleChip(
         Text(
             text = label.uppercase(),
             color = fg,
-            fontFamily = MichromaFont,
-            fontSize = 8.sp,
+            fontFamily = PixUiFont,
+            fontWeight = FontWeight.Medium,
+            fontSize = 10.sp,
             letterSpacing = 0.5.sp,
             maxLines = 1
         )

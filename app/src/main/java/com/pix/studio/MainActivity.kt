@@ -1,6 +1,9 @@
 package com.pix.studio
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,17 +24,26 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.ui.components.PixTopLoadingBar
@@ -41,9 +53,9 @@ import com.pix.studio.ui.screens.EditorScreen
 import com.pix.studio.ui.screens.SettingsScreen
 import com.pix.studio.ui.screens.StudioHomeScreen
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
 import com.pix.studio.ui.theme.PixTheme
+import com.pix.studio.ui.theme.PixUiFont
 
 class MainActivity : ComponentActivity() {
 
@@ -56,6 +68,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.BLACK),
             navigationBarStyle = SystemBarStyle.dark(Color.BLACK)
         )
+        handleIncomingIntent(intent)
 
         setContent {
             val uiState by viewModel.uiState.collectAsState()
@@ -168,6 +181,8 @@ class MainActivity : ComponentActivity() {
                                 onAddPhotos = launchCollectionPicker,
                                 onSelectFilter = viewModel::setCollectionFormatFilter,
                                 onOpenSinglePhoto = viewModel::openCollectionPhotoSingle,
+                                onSendPhotoToCollage = viewModel::sendCollectionPhotoToCollage,
+                                onSharePhoto = viewModel::shareCollectionPhoto,
                                 onToggleBatchSelection = viewModel::toggleBatchSelection,
                                 onClearBatchSelection = viewModel::clearBatchSelection,
                                 onRemoveStaged = viewModel::removeStagedPhoto,
@@ -208,7 +223,12 @@ class MainActivity : ComponentActivity() {
                                 onSaveRecipe = viewModel::saveRecipe,
                                 onApplyRecipe = viewModel::applyRecipe,
                                 onDeleteRecipe = viewModel::deleteRecipe,
-                                onImportRecipeCode = viewModel::importRecipeCode
+                                onImportRecipeCode = viewModel::importRecipeCode,
+                                onToggleHistoryEntry = viewModel::toggleHistoryEntry,
+                                onDeleteHistoryEntry = viewModel::deleteHistoryEntry,
+                                onClearHistory = viewModel::clearHistory,
+                                onApplyCollageEdit = viewModel::applyEditToCollageItem,
+                                onCancelCollageEdit = viewModel::cancelCollageItemEdit
                             )
 
                             PixDestination.COLLAGE -> CollageScreen(
@@ -235,7 +255,8 @@ class MainActivity : ComponentActivity() {
                                 onSetAspect = viewModel::setCollageAspect,
                                 onSetLayout = viewModel::setCollageLayout,
                                 onExport = viewModel::exportCollage,
-                                onShare = viewModel::shareCollage
+                                onShare = viewModel::shareCollage,
+                                onEditSelectedPhoto = viewModel::openCollageItemForEdit
                             )
                         }
                     }
@@ -267,14 +288,132 @@ class MainActivity : ComponentActivity() {
                             Text(
                                 text = uiState.statusMessage.orEmpty().uppercase(),
                                 color = PixColors.TextPrimary,
-                                fontFamily = MichromaFont,
-                                fontSize = 9.sp,
+                                fontFamily = PixUiFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
                                 letterSpacing = 0.8.sp
                             )
                         }
                     }
                 }
+
+                // Multi-photo external share choice dialog (from Gallery / Google Photos)
+                if (uiState.pendingSharedUris.isNotEmpty()) {
+                    val count = uiState.pendingSharedUris.size
+                    AlertDialog(
+                        onDismissRequest = viewModel::dismissPendingShared,
+                        shape = RectangleShape,
+                        containerColor = PixColors.CardElevated,
+                        title = {
+                            Text(
+                                text = "$count FOTOS RECEBIDAS",
+                                color = PixColors.TextPrimary,
+                                fontFamily = PixUiFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                letterSpacing = 1.sp
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Como deseja abrir estas fotos no PIX?",
+                                    color = PixColors.TextSecondary,
+                                    fontFamily = PixUiFont,
+                                    fontSize = 12.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(accent.fill, RectangleShape)
+                                        .clickable { viewModel.openPendingSharedAsBatch() }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "EDITAR EM LOTE",
+                                        color = accent.onFill,
+                                        fontFamily = PixUiFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(PixColors.Void, RectangleShape)
+                                        .border(0.75.dp, PixColors.Hairline, RectangleShape)
+                                        .clickable { viewModel.openPendingSharedAsCollage() }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "CRIAR COLAGEM",
+                                        color = PixColors.TextPrimary,
+                                        fontFamily = PixUiFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Text(
+                                    text = "CANCELAR",
+                                    color = PixColors.TextTertiary,
+                                    fontFamily = PixUiFont,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .clickable { viewModel.dismissPendingShared() }
+                                        .padding(8.dp)
+                                )
+                            }
+                        }
+                    )
+                }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        val uris = mutableListOf<Uri>()
+        when (action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                }
+                if (uri != null) uris.add(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                if (list != null) uris.addAll(list)
+            }
+            Intent.ACTION_EDIT, Intent.ACTION_VIEW -> {
+                intent.data?.let { uris.add(it) }
+            }
+        }
+        if (uris.isNotEmpty()) {
+            viewModel.handleSharedImages(uris)
         }
     }
 }

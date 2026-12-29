@@ -232,4 +232,22 @@ class GpuPhotoEngineInstrumentedTest {
         val rotated = engine.render(src, EditState(rotationQuarterTurns = 1), maxDimension = 240)
         assertTrue("90° rotation must turn landscape into portrait (${rotated.width}x${rotated.height})", rotated.height > rotated.width)
     }
+
+    @Test
+    fun opticalCameraFiltersRenderHalationAndVignetteOnGpu() = runBlocking {
+        val src = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(200, 195, 190))
+        }
+        val lomo = engine.render(src, EditState(filterId = "vin_lomo_lc", filterStrength = 1.0f), maxDimension = 240)
+        assertNull("GLSL shader error: ${engine.lastShaderError}", engine.lastShaderError)
+        assertTrue(engine.isUsingGpu)
+        val centerL = lumaOf(lomo.getPixel(120, 120))
+        val cornerL = lumaOf(lomo.getPixel(6, 6))
+        assertTrue("Lomo LC-A must darken corners with optical vignette ($cornerL < $centerL)", cornerL < centerL * 0.72)
+
+        val cinestill = engine.render(src, EditState(filterId = "cinestill_800t", filterStrength = 1.0f), maxDimension = 240)
+        assertNull("GLSL shader error: ${engine.lastShaderError}", engine.lastShaderError)
+        assertTrue(engine.isUsingGpu)
+        assertEquals(240, cinestill.width)
+    }
 }

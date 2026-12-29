@@ -3,6 +3,9 @@ package com.pix.studio
 import com.pix.studio.model.AdjustTool
 import com.pix.studio.model.BokehMode
 import com.pix.studio.model.CropAspect
+import com.pix.studio.model.EditDelta
+import com.pix.studio.model.EditHistoryEngine
+import com.pix.studio.model.EditHistoryEntry
 import com.pix.studio.model.EditState
 import com.pix.studio.model.HslChannel
 import com.pix.studio.model.Recipe
@@ -105,5 +108,41 @@ class EditStateAndRecipeTest {
         val builtIns = RecipeRepository.builtInRecipes()
         assertTrue("Expected at least 4 built-in recipes", builtIns.size >= 4)
         assertTrue(builtIns.all { it.isBuiltIn && it.name.isNotBlank() })
+    }
+
+    @Test
+    fun editHistoryToggleRecomputesStateIndependently() {
+        val e1 = EditHistoryEntry(
+            id = "h1",
+            label = "Filtro iPhone",
+            category = "Filtro",
+            delta = EditDelta.Filter("iphone", 0.90f),
+            enabled = true
+        )
+        val e2 = EditHistoryEntry(
+            id = "h2",
+            label = "Exposição +30",
+            category = "Luz",
+            delta = EditDelta.Adjust(AdjustTool.EXPOSURE.name, 0.30f),
+            enabled = true
+        )
+        val e3 = EditHistoryEntry(
+            id = "h3",
+            label = "Grão +20",
+            category = "Detalhe",
+            delta = EditDelta.Adjust(AdjustTool.GRAIN.name, 0.20f),
+            enabled = true
+        )
+
+        val allOn = EditHistoryEngine.recomputeEditState(listOf(e1, e2, e3))
+        assertEquals("iphone", allOn.filterId)
+        assertEquals(0.30f, allOn.exposure, 0.0001f)
+        assertEquals(0.20f, allOn.grain, 0.0001f)
+
+        // Toggle off ONLY step 2 — steps 1 & 3 must stay applied!
+        val middleOff = EditHistoryEngine.recomputeEditState(listOf(e1, e2.copy(enabled = false), e3))
+        assertEquals("iphone", middleOff.filterId)
+        assertEquals(0f, middleOff.exposure, 0.0001f)
+        assertEquals(0.20f, middleOff.grain, 0.0001f)
     }
 }

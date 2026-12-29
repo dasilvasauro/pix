@@ -34,8 +34,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.feedback.AsmrFeedbackEngine
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 import kotlin.math.roundToInt
 
 /**
@@ -71,7 +71,7 @@ fun StudioColorEditor(
             Text(
                 text = title.uppercase(),
                 color = PixColors.TextSecondary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 8.sp,
                 letterSpacing = 1.sp
             )
@@ -82,7 +82,7 @@ fun StudioColorEditor(
                 Text(
                     text = hex,
                     color = PixColors.TextPrimary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 8.sp,
                     letterSpacing = 0.8.sp
                 )
@@ -131,7 +131,7 @@ fun StudioColorEditor(
                 Text(
                     text = "DA FOTO",
                     color = PixColors.TextTertiary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 7.sp,
                     letterSpacing = 0.8.sp
                 )
@@ -282,7 +282,7 @@ private fun RgbGradientSlider(
         Text(
             text = channel,
             color = PixColors.TextPrimary,
-            fontFamily = MichromaFont,
+            fontFamily = PixUiFont,
             fontSize = 8.sp,
             modifier = Modifier.width(12.dp)
         )
@@ -333,7 +333,7 @@ private fun RgbGradientSlider(
         Text(
             text = value.toString().padStart(3, ' '),
             color = PixColors.TextSecondary,
-            fontFamily = MichromaFont,
+            fontFamily = PixUiFont,
             fontSize = 8.sp,
             modifier = Modifier.width(26.dp)
         )

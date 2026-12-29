@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.pix.studio.collage.CollageRenderer
 import com.pix.studio.collage.ColorPaletteExtractor
 import com.pix.studio.engine.AutoEnhanceAnalyzer
+import com.pix.studio.engine.DateStampRenderer
 import com.pix.studio.engine.GpuPhotoEngine
 import com.pix.studio.feedback.AsmrFeedbackEngine
 import com.pix.studio.model.AccentOption
@@ -20,6 +21,10 @@ import com.pix.studio.model.CollageLayoutMode
 import com.pix.studio.model.CollageState
 import com.pix.studio.model.CollectionPhoto
 import com.pix.studio.model.CollectionRepository
+import com.pix.studio.model.EditDelta
+import com.pix.studio.model.EditHistoryEngine
+import com.pix.studio.model.EditHistoryEntry
+import com.pix.studio.model.EditHistoryRepository
 import com.pix.studio.model.EditState
 import com.pix.studio.model.FilterCategory
 import com.pix.studio.model.FrameStyle
@@ -72,6 +77,12 @@ data class PixUiState(
     val isLoadingImage: Boolean = false,
     val isExporting: Boolean = false,
     val isRenderingThumbnails: Boolean = false,
+    val detectedExifDateMillis: Long? = null,
+    val editHistory: List<EditHistoryEntry> = emptyList(),
+    val editingCollageItemId: String? = null,
+
+    // Incoming external share / edit intents from Gallery or Google Photos
+    val pendingSharedUris: List<Uri> = emptyList(),
 
     // Batch editing (from Collection, max 10)
     val activeBatchPhotos: List<CollectionPhoto> = emptyList(),
@@ -113,6 +124,10 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     private val gpuEngine = GpuPhotoEngine()
     private val recipeRepository = RecipeRepository(application)
     private val collectionRepository = CollectionRepository(application)
+    private val historyRepository = EditHistoryRepository(application)
+
+    private var activeSourcePhotoKey: String = ""
+    private var activeSourceStagedId: String? = null
 
     private val _uiState = MutableStateFlow(
         PixUiState(
@@ -162,8 +177,11 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                     state = targetState,
                     maxDimension = maxDim
                 )
+                val finalBmp = if (targetState.dateStamp.enabled) {
+                    DateStampRenderer.applyDateStamp(getApplication(), rendered, targetState.dateStamp)
+                } else rendered
                 if (_uiState.value.sourceBitmap === fullSrc) {
-                    _uiState.update { it.copy(previewBitmap = rendered) }
+                    _uiState.update { it.copy(previewBitmap = finalBmp) }
                 }
             }
         }
@@ -551,6 +569,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isExporting = true) }
             feedback.playShutter()
             var savedCount = 0
+            val removedStagedIds = mutableSetOf<String>()
             targets.forEachIndexed { idx, photo ->
                 updateLoading(
                     label = "SALVANDO LOTE ${idx + 1}/${targets.size}",
@@ -558,16 +577,42 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val src = ImageIo.loadBitmapWithExif(getApplication(), photo.uri, maxDimension = 2800)
                 if (src != null) {
-                    val rendered = gpuEngine.render(src, appliedState, maxDimension = 2800)
-                    val uri = ImageIo.saveToGallery(getApplication(), rendered, prefix = "PIX_LOTE")
-                    if (uri != null) savedCount++
-                    if (rendered !== src) rendered.recycle()
+                    val gpuOut = gpuEngine.render(src, appliedState, maxDimension = 2800)
+                    val stampDate = if (appliedState.dateStamp.enabled) {
+                        val exif = ImageIo.extractPhotoDateMillis(getApplication(), photo.uri)
+                        val cfg = if (appliedState.dateStamp.dateMillis > 0L) {
+                            appliedState.dateStamp
+                        } else {
+                            appliedState.dateStamp.copy(dateMillis = exif ?: System.currentTimeMillis())
+                        }
+                        DateStampRenderer.applyDateStamp(getApplication(), gpuOut, cfg)
+                    } else gpuOut
+                    val uri = ImageIo.saveToGallery(getApplication(), stampDate, prefix = "PIX_LOTE")
+                    if (uri != null) {
+                        savedCount++
+                        if (photo.isStaged) {
+                            collectionRepository.removeStagedPhoto(photo.id)
+                            removedStagedIds.add(photo.id)
+                        }
+                    }
+                    if (stampDate !== gpuOut && stampDate !== src) stampDate.recycle()
+                    if (gpuOut !== src) gpuOut.recycle()
                     src.recycle()
+                }
+            }
+            if (removedStagedIds.isNotEmpty()) {
+                _uiState.update { cur ->
+                    cur.copy(
+                        activeBatchPhotos = cur.activeBatchPhotos.filterNot { it.id in removedStagedIds },
+                        collectionPhotos = cur.collectionPhotos.filterNot { it.id in removedStagedIds },
+                        collectionThumbs = cur.collectionThumbs - removedStagedIds
+                    )
                 }
             }
             endLoading()
             _uiState.update { it.copy(isExporting = false) }
             showMessage("$savedCount/${targets.size} salvas em PIX")
+            refreshCollection()
         }
     }
 
@@ -585,14 +630,19 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Photo Loading & Editor ---
 
-    fun openPhotoForEdit(uri: Uri, recipeToApply: Recipe? = _uiState.value.pendingRecipeToApply) {
+    fun openPhotoForEdit(
+        uri: Uri,
+        recipeToApply: Recipe? = _uiState.value.pendingRecipeToApply,
+        stagedId: String? = null
+    ) {
         viewModelScope.launch {
             beginLoading("ABRINDO FOTO", null)
             _uiState.update {
                 it.copy(
                     isLoadingImage = true,
                     destination = PixDestination.EDITOR,
-                    pendingRecipeToApply = null
+                    pendingRecipeToApply = null,
+                    editingCollageItemId = null
                 )
             }
             val bmp = ImageIo.loadBitmapWithExif(getApplication(), uri, maxDimension = 2560)
@@ -602,19 +652,39 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
                 showMessage("Não foi possível abrir esta foto.")
                 return@launch
             }
+            val exifDate = ImageIo.extractPhotoDateMillis(getApplication(), uri)
+            activeSourcePhotoKey = uri.toString()
+            activeSourceStagedId = stagedId ?: _uiState.value.collectionPhotos
+                .firstOrNull { it.uri == uri && it.isStaged }?.id
+
             interactiveSourceBitmap = withContext(Dispatchers.Default) {
                 prepareInteractiveBitmap(bmp)
             }
-            val initialEdit = recipeToApply?.editState?.withoutGeometry() ?: EditState.DEFAULT
+            val baseEdit = recipeToApply?.editState?.withoutGeometry() ?: EditState.DEFAULT
+            val initialEdit = if (exifDate != null) {
+                baseEdit.copy(dateStamp = baseEdit.dateStamp.copy(dateMillis = exifDate, isExifDate = true))
+            } else baseEdit
+
+            val savedHistory = if (recipeToApply == null) historyRepository.load(activeSourcePhotoKey) else emptyList()
+            val effectiveEdit = if (savedHistory.isNotEmpty()) {
+                EditHistoryEngine.recomputeEditState(savedHistory, EditState.DEFAULT).let { st ->
+                    if (exifDate != null && st.dateStamp.dateMillis == 0L) {
+                        st.copy(dateStamp = st.dateStamp.copy(dateMillis = exifDate, isExifDate = true))
+                    } else st
+                }
+            } else initialEdit
+
             undoStack.clear()
             redoStack.clear()
-            lastCommittedState = initialEdit
+            lastCommittedState = effectiveEdit
 
             _uiState.update {
                 it.copy(
                     sourceBitmap = bmp,
                     previewBitmap = bmp,
-                    editState = initialEdit,
+                    editState = effectiveEdit,
+                    editHistory = savedHistory,
+                    detectedExifDateMillis = exifDate,
                     filterThumbnails = emptyMap(),
                     canUndo = false,
                     canRedo = false,
@@ -641,6 +711,7 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         val next = transform(current)
         if (next == current) return
         if (commitHistory) {
+            recordHistoryEntry(lastCommittedState, next)
             pushUndoSnapshot(lastCommittedState)
             lastCommittedState = next
         }
@@ -657,11 +728,57 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     fun commitCurrentEdit() {
         val cur = _uiState.value.editState
         if (cur != lastCommittedState) {
+            recordHistoryEntry(lastCommittedState, cur)
             pushUndoSnapshot(lastCommittedState)
             lastCommittedState = cur
             _uiState.update {
                 it.copy(canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty())
             }
+        }
+        requestRender(highRes = true)
+    }
+
+    private fun recordHistoryEntry(prev: EditState, next: EditState) {
+        val inferred = EditHistoryEngine.inferEntry(prev, next) ?: return
+        val updated = (_uiState.value.editHistory + inferred).takeLast(EditHistoryRepository.MAX_ENTRIES)
+        _uiState.update { it.copy(editHistory = updated) }
+        if (activeSourcePhotoKey.isNotBlank()) {
+            historyRepository.save(activeSourcePhotoKey, updated)
+        }
+    }
+
+    fun toggleHistoryEntry(id: String) {
+        val curList = _uiState.value.editHistory
+        if (curList.none { it.id == id }) return
+        val updated = curList.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
+        applyHistoryList(updated)
+        feedback.playUiPop()
+    }
+
+    fun deleteHistoryEntry(id: String) {
+        val updated = _uiState.value.editHistory.filterNot { it.id == id }
+        applyHistoryList(updated)
+        feedback.playUiPop()
+        showMessage("Alteração removida do histórico")
+    }
+
+    fun clearHistory() {
+        applyHistoryList(emptyList())
+        feedback.playDialZero()
+        showMessage("Histórico limpo")
+    }
+
+    private fun applyHistoryList(entries: List<EditHistoryEntry>) {
+        val exif = _uiState.value.detectedExifDateMillis
+        var recomputed = EditHistoryEngine.recomputeEditState(entries, EditState.DEFAULT)
+        if (exif != null && recomputed.dateStamp.dateMillis == 0L) {
+            recomputed = recomputed.copy(dateStamp = recomputed.dateStamp.copy(dateMillis = exif, isExifDate = true))
+        }
+        lastCommittedState = recomputed
+        _uiState.update { it.copy(editHistory = entries, editState = recomputed) }
+        if (activeSourcePhotoKey.isNotBlank()) {
+            if (entries.isEmpty()) historyRepository.delete(activeSourcePhotoKey)
+            else historyRepository.save(activeSourcePhotoKey, entries)
         }
         requestRender(highRes = true)
     }
@@ -709,7 +826,18 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetEdits() {
         feedback.playDialZero()
-        updateEditState({ EditState.DEFAULT }, commitHistory = true)
+        val exif = _uiState.value.detectedExifDateMillis
+        val fresh = if (exif != null) {
+            EditState.DEFAULT.copy(dateStamp = EditState.DEFAULT.dateStamp.copy(dateMillis = exif, isExifDate = true))
+        } else EditState.DEFAULT
+        undoStack.clear()
+        redoStack.clear()
+        lastCommittedState = fresh
+        _uiState.update {
+            it.copy(editState = fresh, editHistory = emptyList(), canUndo = false, canRedo = false)
+        }
+        if (activeSourcePhotoKey.isNotBlank()) historyRepository.delete(activeSourcePhotoKey)
+        requestRender(highRes = true)
         showMessage("Ajustes restaurados")
     }
 
@@ -722,19 +850,25 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             }
             endLoading()
             feedback.playShutter()
-            updateEditState({ cur ->
-                cur.copy(
-                    exposure = deltas.exposure,
-                    contrast = deltas.contrast,
-                    highlights = deltas.highlights,
-                    shadows = deltas.shadows,
-                    temperature = deltas.temperature,
-                    tint = deltas.tint,
-                    clarity = deltas.clarity,
-                    sharpness = deltas.sharpness,
-                    vibrance = deltas.vibrance
-                )
-            }, commitHistory = true)
+            val delta = EditDelta.AutoEnhance(
+                exposure = deltas.exposure,
+                contrast = deltas.contrast,
+                highlights = deltas.highlights,
+                shadows = deltas.shadows,
+                temperature = deltas.temperature,
+                tint = deltas.tint,
+                clarity = deltas.clarity,
+                sharpness = deltas.sharpness,
+                vibrance = deltas.vibrance
+            )
+            val entry = EditHistoryEntry(label = "Auto-equilíbrio", category = "Auto", delta = delta)
+            val nextHistory = (_uiState.value.editHistory + entry).takeLast(EditHistoryRepository.MAX_ENTRIES)
+            val nextState = EditHistoryEngine.applyDelta(_uiState.value.editState, delta)
+            pushUndoSnapshot(lastCommittedState)
+            lastCommittedState = nextState
+            _uiState.update { it.copy(editState = nextState, editHistory = nextHistory, canUndo = undoStack.isNotEmpty()) }
+            if (activeSourcePhotoKey.isNotBlank()) historyRepository.save(activeSourcePhotoKey, nextHistory)
+            requestRender(highRes = true)
             showMessage("Auto-equilíbrio aplicado")
         }
     }
@@ -846,7 +980,15 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyRecipe(recipe: Recipe) {
         feedback.playShutter()
-        updateEditState({ cur -> cur.applyRecipe(recipe.editState) }, commitHistory = true)
+        val delta = EditDelta.RecipeApplied(recipe.name, recipe.editState)
+        val entry = EditHistoryEntry(label = "Receita ${recipe.name}", category = "Receita", delta = delta)
+        val nextHistory = (_uiState.value.editHistory + entry).takeLast(EditHistoryRepository.MAX_ENTRIES)
+        val nextState = _uiState.value.editState.applyRecipe(recipe.editState)
+        pushUndoSnapshot(lastCommittedState)
+        lastCommittedState = nextState
+        _uiState.update { it.copy(editState = nextState, editHistory = nextHistory, canUndo = undoStack.isNotEmpty()) }
+        if (activeSourcePhotoKey.isNotBlank()) historyRepository.save(activeSourcePhotoKey, nextHistory)
+        requestRender(highRes = true)
         showMessage("Receita \"${recipe.name}\" aplicada")
     }
 
@@ -873,21 +1015,38 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
     fun exportEditedPhoto(shareAfter: Boolean = false) {
         val source = _uiState.value.sourceBitmap ?: return
         if (_uiState.value.isExporting) return
+        val state = _uiState.value.editState
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
             beginLoading(if (shareAfter) "PREPARANDO COMPARTILHAMENTO" else "SALVANDO FOTO", null)
             feedback.playShutter()
-            val fullRes = gpuEngine.render(
+            val gpuOut = gpuEngine.render(
                 source = source,
-                state = _uiState.value.editState,
+                state = state,
                 maxDimension = if (shareAfter) 2400 else 3200
             )
-            val uri = if (!shareAfter) ImageIo.saveToGallery(getApplication(), fullRes, prefix = "PIX") else null
+            val finalBmp = if (state.dateStamp.enabled) {
+                DateStampRenderer.applyDateStamp(getApplication(), gpuOut, state.dateStamp)
+            } else gpuOut
+            val uri = if (!shareAfter) ImageIo.saveToGallery(getApplication(), finalBmp, prefix = "PIX") else null
             endLoading()
             _uiState.update { it.copy(isExporting = false) }
             if (shareAfter) {
-                ImageIo.shareBitmap(getApplication(), fullRes)
+                val ok = ImageIo.shareBitmap(getApplication(), finalBmp)
+                if (!ok) showMessage("Nenhum app disponível para compartilhar")
             } else if (uri != null) {
+                // Remove original staged copy from collection_queue so Collection tracks only the edited photo
+                activeSourceStagedId?.let { stagedId ->
+                    collectionRepository.removeStagedPhoto(stagedId)
+                    activeSourceStagedId = null
+                    _uiState.update { cur ->
+                        cur.copy(
+                            collectionPhotos = cur.collectionPhotos.filterNot { it.id == stagedId },
+                            collectionThumbs = cur.collectionThumbs - stagedId
+                        )
+                    }
+                    refreshCollection()
+                }
                 showMessage("Foto salva em Imagens/PIX")
             } else {
                 showMessage("Erro ao salvar na galeria")
@@ -897,21 +1056,166 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shareEditedPhoto() = exportEditedPhoto(shareAfter = true)
 
+    fun shareCollectionPhoto(photo: CollectionPhoto) {
+        viewModelScope.launch {
+            beginLoading("PREPARANDO COMPARTILHAMENTO", null)
+            val bmp = ImageIo.loadBitmapWithExif(getApplication(), photo.uri, maxDimension = 2400)
+            endLoading()
+            if (bmp == null) {
+                showMessage("Não foi possível carregar a foto")
+                return@launch
+            }
+            val ok = ImageIo.shareBitmap(getApplication(), bmp)
+            if (!ok) showMessage("Erro ao compartilhar")
+        }
+    }
+
+    fun sendCollectionPhotoToCollage(photo: CollectionPhoto) {
+        viewModelScope.launch {
+            beginLoading("ENVIANDO PARA COLAGEM", null)
+            val bmp = ImageIo.loadBitmapWithExif(getApplication(), photo.uri, maxDimension = 1800)
+            if (bmp != null) {
+                feedback.playPolaroidSnap()
+                addBitmapsToCollage(listOf(bmp))
+                _uiState.update { it.copy(destination = PixDestination.COLLAGE) }
+                showMessage("Adicionada à colagem")
+            } else {
+                showMessage("Não foi possível abrir a foto")
+            }
+            endLoading()
+        }
+    }
+
     fun sendEditedPhotoToCollage() {
         val source = _uiState.value.sourceBitmap ?: return
+        val state = _uiState.value.editState
         viewModelScope.launch {
             beginLoading("ENVIANDO PARA COLAGEM", null)
             feedback.playPolaroidSnap()
-            val rendered = gpuEngine.render(
+            val gpuOut = gpuEngine.render(
                 source = source,
-                state = _uiState.value.editState,
+                state = state,
                 maxDimension = 1800
             )
-            addBitmapsToCollage(listOf(rendered))
+            val finalBmp = if (state.dateStamp.enabled) {
+                DateStampRenderer.applyDateStamp(getApplication(), gpuOut, state.dateStamp)
+            } else gpuOut
+            addBitmapsToCollage(listOf(finalBmp), originalBitmap = source, appliedState = state)
             endLoading()
             _uiState.update { it.copy(destination = PixDestination.COLLAGE) }
             showMessage("Adicionada à colagem")
         }
+    }
+
+    // --- Round-trip Editing Inside Collage ---
+
+    fun openCollageItemForEdit(itemId: String) {
+        val item = _uiState.value.collageState.items.firstOrNull { it.id == itemId } ?: return
+        feedback.playUiPop()
+        activeSourcePhotoKey = "collage_$itemId"
+        activeSourceStagedId = null
+        val orig = item.originalBitmap
+        interactiveSourceBitmap = prepareInteractiveBitmap(orig)
+        undoStack.clear()
+        redoStack.clear()
+        lastCommittedState = item.editState
+        _uiState.update {
+            it.copy(
+                destination = PixDestination.EDITOR,
+                editingCollageItemId = itemId,
+                sourceBitmap = orig,
+                previewBitmap = item.bitmap,
+                editState = item.editState,
+                editHistory = historyRepository.load(activeSourcePhotoKey),
+                filterThumbnails = emptyMap(),
+                canUndo = false,
+                canRedo = false,
+                activeBatchPhotos = emptyList(),
+                excludedBatchIds = emptySet()
+            )
+        }
+        requestRender(highRes = true)
+        ensureCategoryThumbnails(currentActiveFilterCategory)
+    }
+
+    fun applyEditToCollageItem() {
+        val itemId = _uiState.value.editingCollageItemId ?: return
+        val source = _uiState.value.sourceBitmap ?: return
+        val state = _uiState.value.editState
+        viewModelScope.launch {
+            beginLoading("APLICANDO NA COLAGEM", null)
+            val gpuOut = gpuEngine.render(source, state, maxDimension = 1800)
+            val finalBmp = if (state.dateStamp.enabled) {
+                DateStampRenderer.applyDateStamp(getApplication(), gpuOut, state.dateStamp)
+            } else gpuOut
+            _uiState.update { st ->
+                val updatedItems = st.collageState.items.map { item ->
+                    if (item.id == itemId) {
+                        item.copy(bitmap = finalBmp, originalBitmap = source, editState = state)
+                    } else item
+                }
+                st.copy(
+                    collageState = st.collageState.copy(items = updatedItems),
+                    editingCollageItemId = null,
+                    destination = PixDestination.COLLAGE
+                )
+            }
+            endLoading()
+            feedback.playPolaroidSnap()
+            showMessage("Edição aplicada à colagem")
+        }
+    }
+
+    fun cancelCollageItemEdit() {
+        feedback.playUiPop()
+        _uiState.update { it.copy(editingCollageItemId = null, destination = PixDestination.COLLAGE) }
+    }
+
+    // --- External Share / Open-With Intents (Gallery & Google Photos) ---
+
+    fun handleSharedImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val capped = uris.take(CollectionRepository.MAX_BATCH_SELECTION)
+        if (capped.size == 1) {
+            openPhotoForEdit(capped.first())
+        } else {
+            _uiState.update { it.copy(pendingSharedUris = capped) }
+        }
+    }
+
+    fun openPendingSharedAsBatch() {
+        val uris = _uiState.value.pendingSharedUris
+        if (uris.isEmpty()) return
+        _uiState.update { it.copy(pendingSharedUris = emptyList()) }
+        viewModelScope.launch {
+            val stagedList = mutableListOf<CollectionPhoto>()
+            uris.forEachIndexed { idx, uri ->
+                updateLoading("RECEBENDO ${idx + 1}/${uris.size}", idx.toFloat() / uris.size.toFloat())
+                collectionRepository.stageUri(uri)?.let { stagedList.add(it) }
+            }
+            endLoading()
+            if (stagedList.isNotEmpty()) {
+                _uiState.update { st ->
+                    st.copy(
+                        collectionPhotos = stagedList + st.collectionPhotos,
+                        selectedBatchIds = stagedList.map { it.id }
+                    )
+                }
+                startBatchEdit()
+            } else {
+                showMessage("Não foi possível importar as fotos")
+            }
+        }
+    }
+
+    fun openPendingSharedAsCollage() {
+        val uris = _uiState.value.pendingSharedUris
+        _uiState.update { it.copy(pendingSharedUris = emptyList()) }
+        openCollageWithUris(uris)
+    }
+
+    fun dismissPendingShared() {
+        _uiState.update { it.copy(pendingSharedUris = emptyList()) }
     }
 
     // --- Collage & Polaroid Studio ---
@@ -937,7 +1241,11 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun addBitmapsToCollage(bitmaps: List<Bitmap>) {
+    private suspend fun addBitmapsToCollage(
+        bitmaps: List<Bitmap>,
+        originalBitmap: Bitmap? = null,
+        appliedState: EditState = EditState.DEFAULT
+    ) {
         val current = _uiState.value.collageState
         val baseIndex = current.items.size
         val defaultFrames = listOf(
@@ -966,6 +1274,8 @@ class PixViewModel(application: Application) : AndroidViewModel(application) {
             CollageItem(
                 id = UUID.randomUUID().toString(),
                 bitmap = bmp,
+                originalBitmap = if (bitmaps.size == 1 && originalBitmap != null) originalBitmap else bmp,
+                editState = if (bitmaps.size == 1) appliedState else EditState.DEFAULT,
                 x = initX,
                 y = initY,
                 scale = if (baseIndex == 0 && bitmaps.size == 1) 0.78f else 0.54f,

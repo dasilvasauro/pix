@@ -34,6 +34,7 @@ import com.pix.studio.model.AccentOption
 import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 
 /**
  * Minimal pure AMOLED Settings screen:
@@ -87,7 +88,7 @@ fun SettingsScreen(
             Text(
                 text = "CONFIGURAÇÕES",
                 color = PixColors.TextPrimary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 13.sp,
                 letterSpacing = 1.6.sp
             )
@@ -99,7 +100,7 @@ fun SettingsScreen(
         Text(
             text = "COR DE ACENTO",
             color = PixColors.TextTertiary,
-            fontFamily = MichromaFont,
+            fontFamily = PixUiFont,
             fontSize = 9.sp,
             letterSpacing = 1.4.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
@@ -134,7 +135,7 @@ fun SettingsScreen(
                         Text(
                             text = option.label,
                             color = if (selected) PixColors.TextPrimary else PixColors.TextSecondary,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 11.sp
                         )
                         if (option == AccentOption.SYSTEM) {
@@ -142,7 +143,7 @@ fun SettingsScreen(
                             Text(
                                 text = "Dinâmico do celular (padrão: azul marinho)",
                                 color = PixColors.TextTertiary,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 8.sp
                             )
                         }
@@ -170,7 +171,7 @@ fun SettingsScreen(
         Text(
             text = "INTERFACE",
             color = PixColors.TextTertiary,
-            fontFamily = MichromaFont,
+            fontFamily = PixUiFont,
             fontSize = 9.sp,
             letterSpacing = 1.4.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
@@ -203,7 +204,7 @@ fun SettingsScreen(
         Text(
             text = "SOBRE",
             color = PixColors.TextTertiary,
-            fontFamily = MichromaFont,
+            fontFamily = PixUiFont,
             fontSize = 9.sp,
             letterSpacing = 1.4.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
@@ -220,13 +221,13 @@ fun SettingsScreen(
                 text = "PIX",
                 color = PixColors.TextPrimary,
                 fontFamily = MichromaFont,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 letterSpacing = 2.sp
             )
             Text(
                 text = "v${BuildConfig.VERSION_NAME}",
                 color = PixColors.TextSecondary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 10.sp
             )
         }
@@ -255,14 +256,14 @@ private fun SettingToggleRow(
             Text(
                 text = title,
                 color = PixColors.TextPrimary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 11.sp
             )
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = subtitle,
                 color = PixColors.TextSecondary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 9.sp
             )
         }
@@ -281,7 +282,7 @@ private fun SettingToggleRow(
             Text(
                 text = if (enabled) "ON" else "OFF",
                 color = if (enabled) accent.onFill else PixColors.TextTertiary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 9.sp,
                 letterSpacing = 1.sp
             )

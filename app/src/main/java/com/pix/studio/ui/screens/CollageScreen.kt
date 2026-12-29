@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,8 +81,8 @@ import com.pix.studio.ui.components.PixConfirmDialog
 import com.pix.studio.ui.components.StudioColorEditor
 import com.pix.studio.ui.components.StudioTextTab
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -133,7 +134,8 @@ fun CollageScreen(
     onSetAspect: (CollageAspect) -> Unit,
     onSetLayout: (CollageLayoutMode) -> Unit,
     onExport: (Boolean) -> Unit,
-    onShare: () -> Unit = { onExport(true) }
+    onShare: () -> Unit = { onExport(true) },
+    onEditSelectedPhoto: (String) -> Unit = {}
 ) {
     val accent = LocalPixAccent.current
     var activeTab by remember { mutableStateOf(CollageTab.FRAMES) }
@@ -183,6 +185,12 @@ fun CollageScreen(
                 SmallSquareIcon(Icons.Rounded.AddPhotoAlternate, "Adicionar fotos", onAddPhotos)
                 if (selectedItem != null) {
                     SmallSquareIcon(
+                        icon = Icons.Rounded.Tune,
+                        desc = "Editar foto",
+                        tint = accent.foreground,
+                        onClick = { onEditSelectedPhoto(selectedItem.id) }
+                    )
+                    SmallSquareIcon(
                         icon = Icons.Rounded.DeleteOutline,
                         desc = "Remover foto",
                         tint = PixColors.Danger,
@@ -212,7 +220,7 @@ fun CollageScreen(
                     Text(
                         text = collageState.aspect.label.uppercase(),
                         color = PixColors.TextPrimary,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 8.sp
                     )
                 }
@@ -255,7 +263,7 @@ fun CollageScreen(
                         Text(
                             text = "EXPORTAR",
                             color = if (collageState.items.isNotEmpty()) accent.onFill else PixColors.TextTertiary,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 8.sp,
                             letterSpacing = 0.8.sp
                         )
@@ -293,7 +301,7 @@ fun CollageScreen(
                         Text(
                             "ADICIONAR FOTOS",
                             color = Color.White,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 11.sp,
                             letterSpacing = 1.2.sp
                         )
@@ -301,7 +309,7 @@ fun CollageScreen(
                         Text(
                             "Polaroids realistas, 2D e 35mm",
                             color = PixColors.TextSecondary,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 8.sp
                         )
                     }
@@ -422,7 +430,7 @@ fun CollageScreen(
                             Text(
                                 text = "${degInt}°",
                                 color = Color.White,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 9.sp
                             )
                         }
@@ -440,7 +448,7 @@ fun CollageScreen(
                             Text(
                                 text = "ARRASTE A FOTO NA MOLDURA",
                                 color = accent.onFill,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 7.sp
                             )
                         }
@@ -532,7 +540,7 @@ fun CollageScreen(
                                         Text(
                                             "SELECIONE UMA FOTO",
                                             color = PixColors.TextTertiary,
-                                            fontFamily = MichromaFont,
+                                            fontFamily = PixUiFont,
                                             fontSize = 9.sp
                                         )
                                     }
@@ -546,7 +554,7 @@ fun CollageScreen(
                                             Text(
                                                 text = lbl,
                                                 color = if (isZero) accent.foreground else PixColors.TextSecondary,
-                                                fontFamily = MichromaFont,
+                                                fontFamily = PixUiFont,
                                                 fontSize = 9.sp,
                                                 modifier = Modifier
                                                     .clickable {
@@ -592,7 +600,7 @@ fun CollageScreen(
                                         Text(
                                             text = "RESET",
                                             color = accent.foreground,
-                                            fontFamily = MichromaFont,
+                                            fontFamily = PixUiFont,
                                             fontSize = 8.sp,
                                             modifier = Modifier
                                                 .clickable { onResetPhotoFraming() }
@@ -641,7 +649,7 @@ fun CollageScreen(
                                     Text(
                                         text = if (selectedItem?.showShadow != false) "SOMBRA ON" else "SOMBRA OFF",
                                         color = if (selectedItem?.showShadow != false) accent.foreground else PixColors.TextTertiary,
-                                        fontFamily = MichromaFont,
+                                        fontFamily = PixUiFont,
                                         fontSize = 7.sp,
                                         modifier = Modifier
                                             .clickable { onToggleShadow() }
@@ -670,7 +678,7 @@ fun CollageScreen(
                                             Text(
                                                 text = "Molduras realistas preservam a textura do papel. Selecione uma Polaroid 2D ou Clássica para editar a cor da borda.",
                                                 color = PixColors.TextSecondary,
-                                                fontFamily = MichromaFont,
+                                                fontFamily = PixUiFont,
                                                 fontSize = 8.sp
                                             )
                                         }
@@ -701,7 +709,7 @@ fun CollageScreen(
                                 OutlinedTextField(
                                     value = selectedItem?.caption ?: "",
                                     onValueChange = { onSetCaption(it, null) },
-                                    label = { Text("Legenda na borda", fontFamily = MichromaFont, fontSize = 9.sp) },
+                                    label = { Text("Legenda na borda", fontFamily = PixUiFont, fontSize = 9.sp) },
                                     singleLine = true,
                                     enabled = selectedItem != null,
                                     shape = RectangleShape,
@@ -748,7 +756,7 @@ fun CollageScreen(
                                 Text(
                                     text = "TAMANHO (INSTAGRAM)",
                                     color = PixColors.TextSecondary,
-                                    fontFamily = MichromaFont,
+                                    fontFamily = PixUiFont,
                                     fontSize = 8.sp,
                                     letterSpacing = 1.sp
                                 )
@@ -769,14 +777,14 @@ fun CollageScreen(
                                             Text(
                                                 text = aspect.label.uppercase(),
                                                 color = if (selected) Color.White else PixColors.TextSecondary,
-                                                fontFamily = MichromaFont,
+                                                fontFamily = PixUiFont,
                                                 fontSize = 8.sp
                                             )
                                             Spacer(modifier = Modifier.height(3.dp))
                                             Text(
                                                 text = aspect.description,
                                                 color = PixColors.TextTertiary,
-                                                fontFamily = MichromaFont,
+                                                fontFamily = PixUiFont,
                                                 fontSize = 7.sp
                                             )
                                         }
@@ -786,7 +794,7 @@ fun CollageScreen(
                                 Text(
                                     text = "COMPOSIÇÃO",
                                     color = PixColors.TextSecondary,
-                                    fontFamily = MichromaFont,
+                                    fontFamily = PixUiFont,
                                     fontSize = 8.sp,
                                     letterSpacing = 1.sp
                                 )
@@ -836,7 +844,7 @@ fun CollageScreen(
                         Text(
                             text = tab.label.uppercase(),
                             color = tint,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 6.5.sp,
                             letterSpacing = 0.4.sp,
                             maxLines = 1
@@ -920,7 +928,7 @@ private fun FrameStylePreviewCard(
         Text(
             text = style.label,
             color = if (active) Color.White else PixColors.TextTertiary,
-            fontFamily = MichromaFont,
+            fontFamily = PixUiFont,
             fontSize = 7.sp,
             maxLines = 1
         )

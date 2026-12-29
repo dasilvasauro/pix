@@ -3,5 +3,5 @@
     <color name="pix_bg_dark">#000000</color>
     <color name="pix_surface">#000000</color>
     <color name="pix_accent_champagne">#1A6B7D</color>
-    <color name="ic_launcher_background">#0F4C5C</color>
+    <color name="ic_launcher_background">#000000</color>
 </resources>

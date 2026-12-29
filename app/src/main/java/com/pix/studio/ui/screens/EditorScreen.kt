@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,9 +37,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
@@ -52,7 +56,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FilterVintage
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.Share
@@ -81,21 +88,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.PixUiState
+import com.pix.studio.engine.DateStampRenderer
 import com.pix.studio.feedback.AsmrFeedbackEngine
 import com.pix.studio.model.AdjustCategory
 import com.pix.studio.model.AdjustTool
 import com.pix.studio.model.BokehMode
 import com.pix.studio.model.CameraFilters
 import com.pix.studio.model.CropAspect
+import com.pix.studio.model.DateStampColors
+import com.pix.studio.model.DateStampConfig
+import com.pix.studio.model.DateStampFont
+import com.pix.studio.model.DateStampFormat
+import com.pix.studio.model.DateStampPosition
+import com.pix.studio.model.EditHistoryEntry
 import com.pix.studio.model.EditState
 import com.pix.studio.model.FilterCategory
 import com.pix.studio.model.HslBand
@@ -106,8 +122,8 @@ import com.pix.studio.ui.components.FisheyeTrackball3D
 import com.pix.studio.ui.components.PixConfirmDialog
 import com.pix.studio.ui.components.StudioTextTab
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -122,7 +138,8 @@ private enum class EditorTab(val label: String, val icon: ImageVector) {
 private enum class OpticsSubTab(val label: String) {
     BOKEH("Bokeh"),
     FISHEYE("Fisheye"),
-    CROP("Recorte")
+    CROP("Recorte"),
+    DATE("Data")
 }
 
 @Composable
@@ -150,7 +167,12 @@ fun EditorScreen(
     onSaveRecipe: (String, String, String) -> Unit,
     onApplyRecipe: (Recipe) -> Unit,
     onDeleteRecipe: (String) -> Unit,
-    onImportRecipeCode: (String) -> Boolean
+    onImportRecipeCode: (String) -> Boolean,
+    onToggleHistoryEntry: (String) -> Unit = {},
+    onDeleteHistoryEntry: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
+    onApplyCollageEdit: () -> Unit = {},
+    onCancelCollageEdit: () -> Unit = {}
 ) {
     val accent = LocalPixAccent.current
     var activeTab by remember { mutableStateOf(EditorTab.FILTERS) }
@@ -168,17 +190,32 @@ fun EditorScreen(
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var pendingDeleteRecipeId by remember { mutableStateOf<String?>(null) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var isFullscreenPreview by remember { mutableStateOf(false) }
+    var fsScale by remember { mutableFloatStateOf(1f) }
+    var fsOffsetX by remember { mutableFloatStateOf(0f) }
+    var fsOffsetY by remember { mutableFloatStateOf(0f) }
 
     val inBatchMode = uiState.activeBatchPhotos.isNotEmpty()
+    val inCollageEditMode = uiState.editingCollageItemId != null
     val activeBatchPhoto = uiState.activeBatchPhotos.getOrNull(uiState.activeBatchIndex)
     val isActiveBatchExcluded = activeBatchPhoto?.id in uiState.excludedBatchIds
     val includedBatchCount = uiState.activeBatchPhotos.count { it.id !in uiState.excludedBatchIds }
 
+    val handleTopBack: () -> Unit = {
+        if (inCollageEditMode) onCancelCollageEdit() else onBack()
+    }
+
     BackHandler {
         when {
+            showHistorySheet -> showHistorySheet = false
+            isFullscreenPreview -> {
+                isFullscreenPreview = false
+                fsScale = 1f; fsOffsetX = 0f; fsOffsetY = 0f
+            }
             activeTab == EditorTab.FILTERS && showFilterIntensity -> showFilterIntensity = false
             activeTab != EditorTab.FILTERS -> activeTab = EditorTab.FILTERS
-            else -> onBack()
+            else -> handleTopBack()
         }
     }
 
@@ -195,8 +232,8 @@ fun EditorScreen(
             .fillMaxSize()
             .background(PixColors.Void)
     ) {
-        // --- Top Straight-Line AMOLED Utility Bar ---
-        Row(
+        // --- Top Straight-Line AMOLED Utility Bar (hidden in fullscreen preview) ---
+        if (!isFullscreenPreview) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
@@ -208,7 +245,7 @@ fun EditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TopSquareButton(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") { onBack() }
+                TopSquareButton(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") { handleTopBack() }
                 TopSquareButton(
                     icon = Icons.AutoMirrored.Rounded.Undo,
                     desc = "Desfazer",
@@ -219,6 +256,33 @@ fun EditorScreen(
                     desc = "Refazer",
                     enabled = uiState.canRedo
                 ) { onRedo() }
+                // History button with count badge
+                Box {
+                    TopSquareButton(
+                        icon = Icons.Rounded.History,
+                        desc = "Histórico",
+                        tint = if (uiState.editHistory.isNotEmpty()) accent.foreground else PixColors.TextPrimary
+                    ) {
+                        feedback.playUiPop()
+                        showHistorySheet = true
+                    }
+                    if (uiState.editHistory.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .background(accent.fill, RectangleShape)
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = uiState.editHistory.size.toString(),
+                                color = accent.onFill,
+                                fontFamily = PixUiFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 7.sp
+                            )
+                        }
+                    }
+                }
                 if (!uiState.editState.isDefault()) {
                     TopSquareButton(Icons.Rounded.Refresh, "Restaurar") { showResetConfirmDialog = true }
                 }
@@ -226,14 +290,21 @@ fun EditorScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TopSquareButton(Icons.Rounded.GridView, "Enviar para Polaroid") { onSendToCollage() }
-                TopSquareButton(
-                    icon = Icons.Rounded.Share,
-                    desc = "Compartilhar",
-                    enabled = !uiState.isExporting && uiState.sourceBitmap != null
-                ) { onShare() }
+                TopSquareButton(Icons.Rounded.Fullscreen, "Tela cheia") {
+                    feedback.playUiPop()
+                    fsScale = 1f; fsOffsetX = 0f; fsOffsetY = 0f
+                    isFullscreenPreview = true
+                }
+                if (!inCollageEditMode) {
+                    TopSquareButton(Icons.Rounded.GridView, "Enviar para Colagem") { onSendToCollage() }
+                    TopSquareButton(
+                        icon = Icons.Rounded.Share,
+                        desc = "Compartilhar",
+                        enabled = !uiState.isExporting && uiState.sourceBitmap != null
+                    ) { onShare() }
+                }
 
                 Box(
                     modifier = Modifier
@@ -243,7 +314,11 @@ fun EditorScreen(
                             shape = RectangleShape
                         )
                         .clickable(enabled = !uiState.isExporting && (!inBatchMode || includedBatchCount > 0)) {
-                            if (inBatchMode) onExportBatch() else onExport(false)
+                            when {
+                                inCollageEditMode -> onApplyCollageEdit()
+                                inBatchMode -> onExportBatch()
+                                else -> onExport(false)
+                            }
                         }
                         .padding(horizontal = 11.dp),
                     contentAlignment = Alignment.Center
@@ -256,10 +331,15 @@ fun EditorScreen(
                         )
                     } else {
                         Text(
-                            text = if (inBatchMode) "LOTE ($includedBatchCount)" else "SALVAR",
+                            text = when {
+                                inCollageEditMode -> "APLICAR"
+                                inBatchMode -> "LOTE ($includedBatchCount)"
+                                else -> "SALVAR"
+                            },
                             color = if (!inBatchMode || includedBatchCount > 0) accent.onFill else PixColors.TextTertiary,
-                            fontFamily = MichromaFont,
-                            fontSize = 8.sp,
+                            fontFamily = PixUiFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
                             letterSpacing = 0.8.sp
                         )
                     }
@@ -268,7 +348,7 @@ fun EditorScreen(
         }
 
         // --- Batch Editing Switcher Strip (swipe-up to remove + exclude toggle) ---
-        if (inBatchMode) {
+        if (inBatchMode && !isFullscreenPreview) {
             val swipeRemoveThresholdPx = with(LocalDensity.current) { 28.dp.toPx() }
             Row(
                 modifier = Modifier
@@ -283,7 +363,7 @@ fun EditorScreen(
                     Text(
                         text = "LOTE $includedBatchCount/${uiState.activeBatchPhotos.size}",
                         color = accent.foreground,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 7.sp,
                         letterSpacing = 0.5.sp
                     )
@@ -291,7 +371,7 @@ fun EditorScreen(
                     Text(
                         text = "↑ ARRASTE",
                         color = PixColors.TextTertiary,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 5.5.sp
                     )
                 }
@@ -367,7 +447,7 @@ fun EditorScreen(
                                     Text(
                                         text = "OFF",
                                         color = PixColors.Danger,
-                                        fontFamily = MichromaFont,
+                                        fontFamily = PixUiFont,
                                         fontSize = 5.5.sp
                                     )
                                 }
@@ -395,7 +475,7 @@ fun EditorScreen(
                         Text(
                             text = if (isActiveBatchExcluded) "INCLUIR" else "IGNORAR",
                             color = if (isActiveBatchExcluded) accent.onFill else PixColors.TextPrimary,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 6.sp
                         )
                     }
@@ -433,18 +513,45 @@ fun EditorScreen(
 
                 Box(
                     modifier = Modifier
-                        .aspectRatio(bmpAspect, matchHeightConstraintsFirst = true)
-                        .pointerInput(uiState.editState.bokehMode, activeTab, opticsSubTab) {
+                        .then(
+                            if (isFullscreenPreview) Modifier.fillMaxSize()
+                            else Modifier.aspectRatio(bmpAspect, matchHeightConstraintsFirst = true)
+                        )
+                        .pointerInput(isFullscreenPreview) {
+                            if (isFullscreenPreview) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val next = (fsScale * zoom).coerceIn(1f, 4f)
+                                    fsScale = next
+                                    if (next > 1.01f) {
+                                        fsOffsetX += pan.x
+                                        fsOffsetY += pan.y
+                                    } else {
+                                        fsOffsetX = 0f; fsOffsetY = 0f
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(uiState.editState.bokehMode, activeTab, opticsSubTab, isFullscreenPreview) {
                             detectTapGestures(
                                 onPress = {
                                     tryAwaitRelease()
                                     showOriginal = false
+                                },
+                                onDoubleTap = {
+                                    if (isFullscreenPreview) {
+                                        if (fsScale > 1.2f) {
+                                            fsScale = 1f; fsOffsetX = 0f; fsOffsetY = 0f
+                                        } else {
+                                            fsScale = 2.4f
+                                        }
+                                    }
                                 },
                                 onLongPress = {
                                     feedback.playDialTick(0.6f)
                                     showOriginal = true
                                 },
                                 onTap = { offset ->
+                                    if (isFullscreenPreview) return@detectTapGestures
                                     val nx = (offset.x / size.width.toFloat()).coerceIn(0.12f, 0.88f)
                                     val ny = (offset.y / size.height.toFloat()).coerceIn(0.12f, 0.88f)
                                     if (inFisheyeOverlay) {
@@ -472,10 +579,44 @@ fun EditorScreen(
                     Image(
                         bitmap = activeBmp.asImageBitmap(),
                         contentDescription = "Prévia da foto",
-                        contentScale = ContentScale.FillBounds,
+                        contentScale = if (isFullscreenPreview) ContentScale.Fit else ContentScale.FillBounds,
                         alpha = photoFadeAlpha.value,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (isFullscreenPreview) Modifier.graphicsLayer {
+                                    scaleX = fsScale
+                                    scaleY = fsScale
+                                    translationX = fsOffsetX
+                                    translationY = fsOffsetY
+                                } else Modifier
+                            )
                     )
+
+                    if (isFullscreenPreview) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .statusBarsPadding()
+                                .padding(12.dp)
+                                .size(38.dp)
+                                .background(PixColors.Void.copy(alpha = 0.78f), RectangleShape)
+                                .border(0.75.dp, PixColors.Hairline, RectangleShape)
+                                .clickable {
+                                    feedback.playUiPop()
+                                    isFullscreenPreview = false
+                                    fsScale = 1f; fsOffsetX = 0f; fsOffsetY = 0f
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FullscreenExit,
+                                contentDescription = "Sair da tela cheia",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
 
                     if (inBokehOverlay && !showOriginal) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -575,7 +716,7 @@ fun EditorScreen(
                             Text(
                                 text = if (showOriginal) "ORIGINAL" else "FORA DO LOTE · SEM AJUSTES",
                                 color = Color.White,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 7.sp,
                                 letterSpacing = 1.sp
                             )
@@ -585,8 +726,8 @@ fun EditorScreen(
             }
         }
 
-        // --- Straight-Line AMOLED Control Dock ---
-        Column(
+        // --- Straight-Line AMOLED Control Dock (hidden in fullscreen preview) ---
+        if (!isFullscreenPreview) Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(PixColors.Void)
@@ -684,6 +825,7 @@ fun EditorScreen(
 
                         EditorTab.OPTICS -> OpticsPanel(
                             editState = uiState.editState,
+                            detectedExifDateMillis = uiState.detectedExifDateMillis,
                             subTab = opticsSubTab,
                             feedback = feedback,
                             onSelectSubTab = {
@@ -751,7 +893,7 @@ fun EditorScreen(
                         Text(
                             text = tab.label.uppercase(),
                             color = tint,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 7.sp,
                             letterSpacing = 0.5.sp,
                             maxLines = 1
@@ -816,6 +958,18 @@ fun EditorScreen(
                 onDeleteRecipe(idToDelete)
             },
             onDismiss = { pendingDeleteRecipeId = null }
+        )
+    }
+    if (showHistorySheet) {
+        EditHistorySheet(
+            history = uiState.editHistory,
+            onToggle = onToggleHistoryEntry,
+            onDelete = onDeleteHistoryEntry,
+            onClearAll = {
+                showHistorySheet = false
+                onClearHistory()
+            },
+            onDismiss = { showHistorySheet = false }
         )
     }
 }
@@ -923,7 +1077,7 @@ private fun FiltersPanel(
                                 Text(
                                     text = preset.badge,
                                     color = if (selected) accent.foreground else PixColors.TextSecondary,
-                                    fontFamily = MichromaFont,
+                                    fontFamily = PixUiFont,
                                     fontSize = 6.sp
                                 )
                             }
@@ -933,7 +1087,7 @@ private fun FiltersPanel(
                     Text(
                         text = preset.name,
                         color = if (selected) Color.White else PixColors.TextTertiary,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 6.5.sp,
                         maxLines = 1
                     )
@@ -966,7 +1120,7 @@ private fun FiltersPanel(
                         "${activePreset.name.uppercase()} · ${activePreset.subtitle.uppercase()}"
                     },
                     color = PixColors.TextTertiary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 6.5.sp,
                     maxLines = 1
                 )
@@ -1012,7 +1166,7 @@ private fun AdjustPanel(
             Text(
                 text = "AUTO",
                 color = accent.foreground,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 8.sp,
                 letterSpacing = 1.sp,
                 modifier = Modifier
@@ -1149,6 +1303,7 @@ private fun HslPanel(
 @Composable
 private fun OpticsPanel(
     editState: EditState,
+    detectedExifDateMillis: Long?,
     subTab: OpticsSubTab,
     feedback: AsmrFeedbackEngine,
     onSelectSubTab: (OpticsSubTab) -> Unit,
@@ -1302,7 +1457,7 @@ private fun OpticsPanel(
                             Text(
                                 text = aspect.label.uppercase(),
                                 color = if (selected) Color.White else PixColors.TextSecondary,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 7.5.sp,
                                 maxLines = 1
                             )
@@ -1310,7 +1465,7 @@ private fun OpticsPanel(
                             Text(
                                 text = aspect.subtitle,
                                 color = PixColors.TextTertiary,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 6.sp,
                                 maxLines = 1
                             )
@@ -1328,6 +1483,407 @@ private fun OpticsPanel(
                     onValueChangeFinished = onCommit,
                     onValueChange = { v -> onUpdateEdit({ it.copy(straightenDegrees = v) }, false) }
                 )
+            }
+
+            OpticsSubTab.DATE -> {
+                DateStampPanel(
+                    config = editState.dateStamp,
+                    detectedExifDateMillis = detectedExifDateMillis,
+                    feedback = feedback,
+                    onChange = { next, commit ->
+                        onUpdateEdit({ it.copy(dateStamp = next) }, commit)
+                    },
+                    onCommit = onCommit
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateStampPanel(
+    config: DateStampConfig,
+    detectedExifDateMillis: Long?,
+    feedback: AsmrFeedbackEngine,
+    onChange: (DateStampConfig, Boolean) -> Unit,
+    onCommit: () -> Unit
+) {
+    val accent = LocalPixAccent.current
+    var showCustomDateDialog by remember { mutableStateOf(false) }
+    val activeDateMs = if (config.dateMillis > 0L) config.dateMillis else (detectedExifDateMillis ?: System.currentTimeMillis())
+    val dayMs = 24L * 60L * 60L * 1000L
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(if (config.enabled) accent.fill else PixColors.Void, RectangleShape)
+                    .border(0.75.dp, if (config.enabled) accent.foreground else PixColors.Hairline, RectangleShape)
+                    .clickable {
+                        feedback.playPolaroidSnap()
+                        onChange(
+                            config.copy(
+                                enabled = !config.enabled,
+                                dateMillis = activeDateMs,
+                                isExifDate = config.isExifDate || (config.dateMillis == 0L && detectedExifDateMillis != null)
+                            ),
+                            true
+                        )
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = if (config.enabled) "DATA ON" else "DATA OFF",
+                    color = if (config.enabled) accent.onFill else PixColors.TextSecondary,
+                    fontFamily = PixUiFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "−1D",
+                    color = PixColors.TextSecondary,
+                    fontFamily = PixUiFont,
+                    fontSize = 10.sp,
+                    modifier = Modifier.clickable {
+                        feedback.playUiPop()
+                        onChange(config.copy(dateMillis = activeDateMs - dayMs, isExifDate = false), true)
+                    }.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .border(0.75.dp, PixColors.Hairline, RectangleShape)
+                        .clickable { showCustomDateDialog = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = DateStampRenderer.formatBrFull(activeDateMs) + if (config.isExifDate) " · EXIF" else "",
+                        color = PixColors.TextPrimary,
+                        fontFamily = PixUiFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 10.sp
+                    )
+                }
+                Text(
+                    text = "+1D",
+                    color = PixColors.TextSecondary,
+                    fontFamily = PixUiFont,
+                    fontSize = 10.sp,
+                    modifier = Modifier.clickable {
+                        feedback.playUiPop()
+                        onChange(config.copy(dateMillis = activeDateMs + dayMs, isExifDate = false), true)
+                    }.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(DateStampFormat.entries) { fmt ->
+                StudioTextTab(
+                    label = fmt.label,
+                    active = config.format == fmt,
+                    onClick = {
+                        feedback.playUiPop()
+                        onChange(config.copy(enabled = true, format = fmt, dateMillis = activeDateMs), true)
+                    }
+                )
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(DateStampFont.entries) { f ->
+                StudioTextTab(
+                    label = f.label,
+                    active = config.font == f,
+                    onClick = {
+                        feedback.playUiPop()
+                        onChange(config.copy(enabled = true, font = f, dateMillis = activeDateMs), true)
+                    }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                DateStampColors.PRESETS.forEach { (argb, _) ->
+                    val sel = config.colorArgb == argb
+                    Box(
+                        modifier = Modifier
+                            .size(if (sel) 22.dp else 18.dp)
+                            .background(Color(argb), RectangleShape)
+                            .border(
+                                width = if (sel) 1.5.dp else 0.75.dp,
+                                color = if (sel) Color.White else PixColors.Hairline,
+                                shape = RectangleShape
+                            )
+                            .clickable {
+                                feedback.playUiPop()
+                                onChange(config.copy(enabled = true, colorArgb = argb, dateMillis = activeDateMs), true)
+                            }
+                    )
+                }
+            }
+            Text(
+                text = if (config.showGlow) "BRILHO ON" else "BRILHO OFF",
+                color = if (config.showGlow) accent.foreground else PixColors.TextTertiary,
+                fontFamily = PixUiFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 10.sp,
+                modifier = Modifier.clickable {
+                    feedback.playUiPop()
+                    onChange(config.copy(enabled = true, showGlow = !config.showGlow, dateMillis = activeDateMs), true)
+                }
+            )
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(DateStampPosition.entries) { pos ->
+                StudioTextTab(
+                    label = pos.label,
+                    active = config.position == pos,
+                    onClick = {
+                        feedback.playUiPop()
+                        onChange(config.copy(enabled = true, position = pos, dateMillis = activeDateMs), true)
+                    }
+                )
+            }
+        }
+
+        AnalogDialSlider(
+            label = "Tamanho",
+            value = config.scale,
+            min = 0.6f,
+            max = 1.6f,
+            defaultValue = 1.0f,
+            feedback = feedback,
+            formatValue = { "${(it * 100).roundToInt()}%" },
+            onValueChangeFinished = onCommit,
+            onValueChange = { s -> onChange(config.copy(enabled = true, scale = s, dateMillis = activeDateMs), false) }
+        )
+    }
+
+    if (showCustomDateDialog) {
+        var text by remember { mutableStateOf(DateStampRenderer.formatBrFull(activeDateMs)) }
+        var hasErr by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showCustomDateDialog = false },
+            shape = RectangleShape,
+            containerColor = PixColors.CardElevated,
+            title = { Text("DATA (DD/MM/AAAA)", color = PixColors.TextPrimary, fontFamily = PixUiFont, fontWeight = FontWeight.Bold, fontSize = 14.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it; hasErr = false },
+                        singleLine = true,
+                        isError = hasErr,
+                        label = { Text("Ex: 28/12/2026", fontFamily = PixUiFont, fontSize = 11.sp) },
+                        shape = RectangleShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accent.foreground,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        )
+                    )
+                    if (detectedExifDateMillis != null) {
+                        Text(
+                            text = "Usar data EXIF (${DateStampRenderer.formatBrFull(detectedExifDateMillis)})",
+                            color = accent.foreground,
+                            fontFamily = PixUiFont,
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable {
+                                onChange(config.copy(enabled = true, dateMillis = detectedExifDateMillis, isExifDate = true), true)
+                                showCustomDateDialog = false
+                            }
+                        )
+                    }
+                    if (hasErr) {
+                        Text("Use o formato DD/MM/AAAA.", color = PixColors.Danger, fontFamily = PixUiFont, fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parsed = DateStampRenderer.parseBrDate(text)
+                    if (parsed != null) {
+                        onChange(config.copy(enabled = true, dateMillis = parsed, isExifDate = false), true)
+                        showCustomDateDialog = false
+                    } else {
+                        hasErr = true
+                    }
+                }) {
+                    Text("APLICAR", color = accent.foreground, fontFamily = PixUiFont, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomDateDialog = false }) {
+                    Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = PixUiFont, fontSize = 12.sp)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditHistorySheet(
+    history: List<EditHistoryEntry>,
+    onToggle: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = LocalPixAccent.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.BottomCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(360.dp)
+                .background(PixColors.CardElevated, RectangleShape)
+                .border(0.75.dp, PixColors.Hairline, RectangleShape)
+                .clickable(enabled = false) {}
+                .navigationBarsPadding()
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "HISTÓRICO DE EDIÇÕES (${history.size})",
+                    color = PixColors.TextPrimary,
+                    fontFamily = PixUiFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    letterSpacing = 1.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (history.isNotEmpty()) {
+                        Text(
+                            text = "LIMPAR",
+                            color = PixColors.Danger,
+                            fontFamily = PixUiFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable { onClearAll() }
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        tint = PixColors.TextSecondary,
+                        modifier = Modifier.size(20.dp).clickable { onDismiss() }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Toque em qualquer passo para ativar/desativar individualmente.",
+                color = PixColors.TextSecondary,
+                fontFamily = PixUiFont,
+                fontSize = 11.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(thickness = 0.75.dp, color = PixColors.HairlineSubtle)
+
+            if (history.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Nenhuma modificação registrada ainda.",
+                        color = PixColors.TextTertiary,
+                        fontFamily = PixUiFont,
+                        fontSize = 12.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(history.asReversed(), key = { it.id }) { entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (entry.enabled) PixColors.Void else PixColors.Card, RectangleShape)
+                                .border(
+                                    0.5.dp,
+                                    if (entry.enabled) PixColors.Hairline else PixColors.HairlineSubtle,
+                                    RectangleShape
+                                )
+                                .clickable { onToggle(entry.id) }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(if (entry.enabled) accent.fill else PixColors.CardElevated, RectangleShape)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (entry.enabled) "ON" else "OFF",
+                                        color = if (entry.enabled) accent.onFill else PixColors.TextTertiary,
+                                        fontFamily = PixUiFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = entry.label,
+                                        color = if (entry.enabled) PixColors.TextPrimary else PixColors.TextTertiary,
+                                        fontFamily = PixUiFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = entry.category.uppercase(),
+                                        color = PixColors.TextTertiary,
+                                        fontFamily = PixUiFont,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Excluir passo",
+                                tint = PixColors.TextTertiary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onDelete(entry.id) }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1381,7 +1937,7 @@ private fun RecipesPanel(
                 Text(
                     text = "+ PASTA",
                     color = accent.foreground,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 7.sp,
                     letterSpacing = 0.8.sp,
                     modifier = Modifier
@@ -1415,7 +1971,7 @@ private fun RecipesPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = accent.onFill, modifier = Modifier.size(13.dp))
-                    Text("SALVAR RECEITA", color = accent.onFill, fontFamily = MichromaFont, fontSize = 7.sp)
+                    Text("SALVAR RECEITA", color = accent.onFill, fontFamily = PixUiFont, fontSize = 7.sp)
                 }
             }
 
@@ -1430,7 +1986,7 @@ private fun RecipesPanel(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 7.sp)
+                Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = PixUiFont, fontSize = 7.sp)
             }
         }
 
@@ -1446,7 +2002,7 @@ private fun RecipesPanel(
                 Text(
                     text = "NENHUMA RECEITA NESTA PASTA",
                     color = PixColors.TextTertiary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 7.sp
                 )
             }
@@ -1515,7 +2071,7 @@ private fun RecipesPanel(
                                 Text(
                                     text = recipe.folder.uppercase(),
                                     color = accent.foreground,
-                                    fontFamily = MichromaFont,
+                                    fontFamily = PixUiFont,
                                     fontSize = 5.5.sp,
                                     maxLines = 1
                                 )
@@ -1525,14 +2081,14 @@ private fun RecipesPanel(
                             Text(
                                 text = recipe.name,
                                 color = PixColors.TextPrimary,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 7.5.sp,
                                 maxLines = 1
                             )
                             Text(
                                 text = filterName,
                                 color = PixColors.TextTertiary,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 6.5.sp,
                                 maxLines = 1
                             )
@@ -1555,12 +2111,12 @@ private fun CreateFolderDialog(
         onDismissRequest = onDismiss,
         shape = RectangleShape,
         containerColor = PixColors.CardElevated,
-        title = { Text("NOVA PASTA", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 11.sp) },
+        title = { Text("NOVA PASTA", color = PixColors.TextPrimary, fontFamily = PixUiFont, fontSize = 11.sp) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Nome da pasta", fontFamily = MichromaFont, fontSize = 8.sp) },
+                label = { Text("Nome da pasta", fontFamily = PixUiFont, fontSize = 8.sp) },
                 singleLine = true,
                 shape = RectangleShape,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -1573,12 +2129,12 @@ private fun CreateFolderDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (name.isNotBlank()) onCreate(name) }) {
-                Text("CRIAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 9.sp)
+                Text("CRIAR", color = accent.foreground, fontFamily = PixUiFont, fontSize = 9.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 9.sp)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = PixUiFont, fontSize = 9.sp)
             }
         }
     )
@@ -1603,19 +2159,19 @@ private fun SaveRecipeDialog(
         onDismissRequest = onDismiss,
         shape = RectangleShape,
         containerColor = PixColors.CardElevated,
-        title = { Text("NOVA RECEITA", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 11.sp) },
+        title = { Text("NOVA RECEITA", color = PixColors.TextPrimary, fontFamily = PixUiFont, fontSize = 11.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Salva filtro, ajustes, HSL, bokeh e fisheye.",
                     color = PixColors.TextSecondary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 8.sp
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nome", fontFamily = MichromaFont, fontSize = 8.sp) },
+                    label = { Text("Nome", fontFamily = PixUiFont, fontSize = 8.sp) },
                     singleLine = true,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1628,7 +2184,7 @@ private fun SaveRecipeDialog(
                 OutlinedTextField(
                     value = tag,
                     onValueChange = { tag = it },
-                    label = { Text("Estilo", fontFamily = MichromaFont, fontSize = 8.sp) },
+                    label = { Text("Estilo", fontFamily = PixUiFont, fontSize = 8.sp) },
                     singleLine = true,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1641,7 +2197,7 @@ private fun SaveRecipeDialog(
                 Text(
                     "PASTA",
                     color = PixColors.TextSecondary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 7.sp,
                     letterSpacing = 0.8.sp
                 )
@@ -1665,7 +2221,7 @@ private fun SaveRecipeDialog(
                             Text(
                                 text = folder.uppercase(),
                                 color = if (active) accent.onFill else PixColors.TextSecondary,
-                                fontFamily = MichromaFont,
+                                fontFamily = PixUiFont,
                                 fontSize = 7.sp
                             )
                         }
@@ -1674,7 +2230,7 @@ private fun SaveRecipeDialog(
                         Text(
                             text = "+ NOVA",
                             color = accent.foreground,
-                            fontFamily = MichromaFont,
+                            fontFamily = PixUiFont,
                             fontSize = 7.sp,
                             modifier = Modifier
                                 .clickable { showNewFolderField = !showNewFolderField }
@@ -1686,7 +2242,7 @@ private fun SaveRecipeDialog(
                     OutlinedTextField(
                         value = newFolderName,
                         onValueChange = { newFolderName = it },
-                        label = { Text("Nova pasta", fontFamily = MichromaFont, fontSize = 8.sp) },
+                        label = { Text("Nova pasta", fontFamily = PixUiFont, fontSize = 8.sp) },
                         singleLine = true,
                         shape = RectangleShape,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1711,12 +2267,12 @@ private fun SaveRecipeDialog(
                     }
                 }
             ) {
-                Text("SALVAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 9.sp)
+                Text("SALVAR", color = accent.foreground, fontFamily = PixUiFont, fontSize = 9.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 9.sp)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = PixUiFont, fontSize = 9.sp)
             }
         }
     )
@@ -1734,7 +2290,7 @@ private fun ImportRecipeDialog(
         onDismissRequest = onDismiss,
         shape = RectangleShape,
         containerColor = PixColors.CardElevated,
-        title = { Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = MichromaFont, fontSize = 11.sp) },
+        title = { Text("IMPORTAR", color = PixColors.TextPrimary, fontFamily = PixUiFont, fontSize = 11.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1743,7 +2299,7 @@ private fun ImportRecipeDialog(
                         code = it
                         error = false
                     },
-                    label = { Text("Código PIX1:...", fontFamily = MichromaFont, fontSize = 8.sp) },
+                    label = { Text("Código PIX1:...", fontFamily = PixUiFont, fontSize = 8.sp) },
                     isError = error,
                     shape = RectangleShape,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1754,18 +2310,18 @@ private fun ImportRecipeDialog(
                     )
                 )
                 if (error) {
-                    Text("Código inválido.", color = PixColors.Danger, fontFamily = MichromaFont, fontSize = 8.sp)
+                    Text("Código inválido.", color = PixColors.Danger, fontFamily = PixUiFont, fontSize = 8.sp)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = { if (!onImport(code)) error = true }) {
-                Text("IMPORTAR", color = accent.foreground, fontFamily = MichromaFont, fontSize = 9.sp)
+                Text("IMPORTAR", color = accent.foreground, fontFamily = PixUiFont, fontSize = 9.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = MichromaFont, fontSize = 9.sp)
+                Text("CANCELAR", color = PixColors.TextSecondary, fontFamily = PixUiFont, fontSize = 9.sp)
             }
         }
     )

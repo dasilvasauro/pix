@@ -173,6 +173,8 @@ enum class CollageLayoutMode(val label: String) {
 data class CollageItem(
     val id: String,
     val bitmap: Bitmap,
+    val originalBitmap: Bitmap = bitmap,
+    val editState: EditState = EditState.DEFAULT,
     val x: Float = 0.5f, // normalized canvas center
     val y: Float = 0.5f,
     val scale: Float = 0.72f, // width fraction of canvas width

@@ -28,8 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 
 /**
  * Sleek architectural 2.5.dp top loading indicator shown globally whenever
@@ -84,7 +84,7 @@ fun PixTopLoadingBar(
                 Text(
                     text = label.orEmpty().uppercase(),
                     color = PixColors.TextPrimary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 7.sp,
                     letterSpacing = 1.0.sp
                 )
@@ -92,7 +92,7 @@ fun PixTopLoadingBar(
                     Text(
                         text = "${(progress.coerceIn(0f, 1f) * 100f).toInt()}%",
                         color = accent.foreground,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 7.sp,
                         letterSpacing = 0.8.sp
                     )

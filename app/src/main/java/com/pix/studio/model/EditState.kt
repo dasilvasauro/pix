@@ -21,6 +21,57 @@ enum class CropAspect(val label: String, val subtitle: String, val ratio: Float?
 }
 
 @Serializable
+enum class DateStampFormat(val label: String, val pattern: String) {
+    BR_SLASH("28/12/26", "dd/MM/yy"),
+    BR_FULL("28/12/2026", "dd/MM/yyyy"),
+    BR_DOTS("28.12.26", "dd.MM.yy"),
+    BR_SPACE("28 12 '26", "dd MM ''yy"),
+    QUARTZ_CLASSIC("'26 12 28", "''yy MM dd")
+}
+
+@Serializable
+enum class DateStampFont(val label: String) {
+    QUARTZ_LED("Quartz LED"),
+    FILM_MONO("35mm Data"),
+    VINTAGE_SERIF("Editorial"),
+    CLEAN_CONDENSED("Limpa")
+}
+
+@Serializable
+enum class DateStampPosition(val label: String) {
+    BOTTOM_RIGHT("Inf. Dir"),
+    BOTTOM_LEFT("Inf. Esq"),
+    TOP_RIGHT("Sup. Dir"),
+    TOP_LEFT("Sup. Esq")
+}
+
+object DateStampColors {
+    val PRESETS = listOf(
+        0xFFFF6B1A.toInt() to "Âmbar 90s",
+        0xFFFF8C2E.toInt() to "Laranja Quartz",
+        0xFFFF2E2E.toInt() to "Vermelho LED",
+        0xFFFFD147.toInt() to "Ouro Vintage",
+        0xFFF5F3EE.toInt() to "Branco Papel",
+        0xFF7CE87C.toInt() to "Verde Digital"
+    )
+}
+
+@Serializable
+data class DateStampConfig(
+    val enabled: Boolean = false,
+    val dateMillis: Long = 0L,
+    val isExifDate: Boolean = false,
+    val format: DateStampFormat = DateStampFormat.BR_SLASH,
+    val font: DateStampFont = DateStampFont.QUARTZ_LED,
+    val colorArgb: Int = 0xFFFF6B1A.toInt(),
+    val position: DateStampPosition = DateStampPosition.BOTTOM_RIGHT,
+    val scale: Float = 1.0f,
+    val showGlow: Boolean = true
+) {
+    fun withoutPhotoDate(): DateStampConfig = copy(dateMillis = 0L, isExifDate = false)
+}
+
+@Serializable
 data class HslChannel(
     val hue: Float = 0f,
     val saturation: Float = 0f,
@@ -103,6 +154,9 @@ data class EditState(
     val bokehFocusRadius: Float = 0.24f,
     val bokehTiltAngle: Float = 0f,
 
+    // Analog Quartz Date Stamp
+    val dateStamp: DateStampConfig = DateStampConfig(),
+
     // Geometry (excluded when saving Recipes)
     val straightenDegrees: Float = 0f,
     val rotationQuarterTurns: Int = 0,
@@ -120,7 +174,8 @@ data class EditState(
         fisheyeCenterX = 0.5f,
         fisheyeCenterY = 0.5f,
         bokehFocusX = 0.5f,
-        bokehFocusY = 0.5f
+        bokehFocusY = 0.5f,
+        dateStamp = dateStamp.withoutPhotoDate()
     )
 
     fun normalizedHsl(): List<HslChannel> =
@@ -133,6 +188,10 @@ data class EditState(
         aspectRatio = aspectRatio,
         bokehFocusX = bokehFocusX,
         bokehFocusY = bokehFocusY,
+        dateStamp = recipeState.dateStamp.copy(
+            dateMillis = dateStamp.dateMillis,
+            isExifDate = dateStamp.isExifDate
+        ),
         hsl = recipeState.normalizedHsl()
     )
 
@@ -147,6 +206,7 @@ data class EditState(
             fisheyeStrength == 0f && !fisheyeCircular &&
             fisheyeCenterX == 0.5f && fisheyeCenterY == 0.5f &&
             bokehMode == BokehMode.OFF && bokehStrength == 0f &&
+            !dateStamp.enabled &&
             straightenDegrees == 0f && rotationQuarterTurns == 0 && !flipHorizontal &&
             aspectRatio == CropAspect.ORIGINAL &&
             normalizedHsl().all { it.isNeutral() }

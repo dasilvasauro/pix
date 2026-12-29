@@ -34,6 +34,11 @@ class ShaderContractTest {
         assertFalse("Removed AI mask uniform must be absent", PhotoShaders.PASS2_BOKEH_FRAG.contains("uMaskTex"))
 
         assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform mat3 uFilterMatrix;"))
+        assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform float uFilterShadows;"))
+        assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform float uFilterWhites;"))
+        assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform float uFilterVignette;"))
+        assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform float uFilterChromatic;"))
+        assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform float uFilterHalation;"))
         assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform vec3 uFilterHsl[8];"))
         assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform vec3 uHsl[8];"))
         assertTrue(PhotoShaders.PASS3_COLOR_DETAIL_FRAG.contains("uniform float uGrain;"))

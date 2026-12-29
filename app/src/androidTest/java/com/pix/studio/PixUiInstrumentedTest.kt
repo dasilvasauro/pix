@@ -19,22 +19,26 @@ class PixUiInstrumentedTest {
 
     @Test
     fun homeScrollsAndSettingsAccentOptionsWork() {
+        // Wait for slow darkroom intro + flash completion before menu tiles reveal
+        composeRule.waitUntil(timeoutMillis = 12_000) {
+            composeRule.activity.pixViewModel.uiState.value.hasPlayedLaunchFlash
+        }
         composeRule.onNodeWithText("PIX").assertIsDisplayed()
         composeRule.onNodeWithText("EDITAR FOTO").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("COLEÇÃO").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("POLAROIDS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("COLAGENS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("iPhone Natural").performScrollTo().assertIsDisplayed()
 
         // Removed labels stay absent
         composeRule.onNodeWithText("STUDIO").assertDoesNotExist()
         composeRule.onNodeWithText("ASMR").assertDoesNotExist()
+        composeRule.onNodeWithText("POLAROIDS").assertDoesNotExist()
 
-        // Navigate to Collection screen & verify format filter tabs
+        // Navigate to Collection screen & verify format + edited/original filter tabs
         composeRule.onNodeWithText("COLEÇÃO").performScrollTo().performClick()
         composeRule.onNodeWithText("TODOS").assertIsDisplayed()
-        composeRule.onNodeWithText("RETRATO").assertIsDisplayed()
-        composeRule.onNodeWithText("QUADRADO").assertIsDisplayed()
-        composeRule.onNodeWithText("PAISAGEM").assertIsDisplayed()
+        composeRule.onNodeWithText("EDITADAS").assertIsDisplayed()
+        composeRule.onNodeWithText("ORIGINAIS").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Voltar").performClick()
         composeRule.onNodeWithText("PIX").assertIsDisplayed()
 

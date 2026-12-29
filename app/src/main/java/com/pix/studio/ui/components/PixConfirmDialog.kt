@@ -20,8 +20,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 
 /**
  * Pure AMOLED straight-line confirmation dialog for destructive actions
@@ -48,7 +48,7 @@ fun PixConfirmDialog(
             Text(
                 text = title.uppercase(),
                 color = PixColors.TextPrimary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 11.sp,
                 letterSpacing = 1.sp
             )
@@ -58,7 +58,7 @@ fun PixConfirmDialog(
                 Text(
                     text = message,
                     color = PixColors.TextSecondary,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 8.sp,
                     lineHeight = 13.sp
                 )
@@ -81,7 +81,7 @@ fun PixConfirmDialog(
                     Text(
                         text = "CANCELAR",
                         color = PixColors.TextSecondary,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 8.sp,
                         letterSpacing = 0.7.sp
                     )
@@ -98,7 +98,7 @@ fun PixConfirmDialog(
                     Text(
                         text = confirmLabel.uppercase(),
                         color = PixColors.TextPrimary,
-                        fontFamily = MichromaFont,
+                        fontFamily = PixUiFont,
                         fontSize = 8.sp,
                         letterSpacing = 0.7.sp
                     )

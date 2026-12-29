@@ -89,4 +89,29 @@ class CameraFiltersTest {
     fun findByIdFallsBackToNoneForUnknownFilter() {
         assertEquals("none", CameraFilters.findById("non_existent_filter").id)
     }
+
+    @Test
+    fun researchedCameraFiltersUseOpticalEffectsAndRealisticGrain() {
+        val cinestill = CameraFilters.findById("cinestill_800t")
+        assertTrue("CineStill 800T must have strong red-orange halation", cinestill.halation > 0.5f)
+        assertTrue("CineStill 800T must have gritty night grain", cinestill.grain >= 0.30f)
+
+        val lomo = CameraFilters.findById("vin_lomo_lc")
+        assertTrue("Lomo LC-A must have strong vignette", lomo.vignette < -0.35f)
+        assertTrue("Lomo LC-A must have chromatic aberration", lomo.chromaticAberration > 0.25f)
+
+        val ricoh = CameraFilters.findById("ricoh_gr")
+        assertTrue("Ricoh GR Positive Film must have strong street vignette", ricoh.vignette < -0.25f)
+
+        val technicolor = CameraFilters.findById("cin_technicolor")
+        assertTrue("Technicolor 3-strip must use chromatic aberration", technicolor.chromaticAberration > 0.15f)
+        assertTrue("Technicolor must have high saturation boost", technicolor.saturation > 0.25f)
+
+        // Digital / fine-grain film stocks stay clean; high-ISO stocks show pronounced silver grain
+        assertTrue("Hasselblad HNCS should be near-grainless", CameraFilters.findById("hasselblad").grain < 0.04f)
+        assertTrue("Ektar 100 should have ultra-fine grain", CameraFilters.findById("cam_ektar_100").grain < 0.04f)
+        assertTrue("Acros 100 should have ultra-fine grain", CameraFilters.findById("pb_acros_100").grain < 0.04f)
+        assertTrue("Tri-X 400 should have classic gritty grain", CameraFilters.findById("trix_400").grain >= 0.30f)
+        assertTrue("Delta 3200 should have heavy night grain", CameraFilters.findById("pb_delta_3200").grain >= 0.40f)
+    }
 }

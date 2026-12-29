@@ -16,10 +16,11 @@ import java.util.UUID
 
 enum class PhotoFormatFilter(val label: String) {
     ALL("Todos"),
+    EDITED("Editadas"),
+    STAGED("Originais"),
     PORTRAIT("Retrato"),
     SQUARE("Quadrado"),
-    LANDSCAPE("Paisagem"),
-    STAGED("Na fila")
+    LANDSCAPE("Paisagem")
 }
 
 data class CollectionPhoto(
@@ -30,6 +31,7 @@ data class CollectionPhoto(
     val height: Int,
     val dateAddedSec: Long,
     val isStaged: Boolean = false,
+    val isEdited: Boolean = false,
     val stagedFilePath: String? = null
 ) {
     val aspectRatio: Float
@@ -44,10 +46,11 @@ data class CollectionPhoto(
 
     fun matches(filter: PhotoFormatFilter): Boolean = when (filter) {
         PhotoFormatFilter.ALL -> true
+        PhotoFormatFilter.EDITED -> isEdited
+        PhotoFormatFilter.STAGED -> !isEdited
         PhotoFormatFilter.PORTRAIT -> aspectRatio < 0.90f
         PhotoFormatFilter.SQUARE -> aspectRatio in 0.90f..1.11f
         PhotoFormatFilter.LANDSCAPE -> aspectRatio > 1.11f
-        PhotoFormatFilter.STAGED -> isStaged
     }
 }
 
@@ -79,6 +82,7 @@ class CollectionRepository(private val context: Context) {
                     height = bounds.outHeight,
                     dateAddedSec = file.lastModified() / 1000L,
                     isStaged = true,
+                    isEdited = false,
                     stagedFilePath = file.absolutePath
                 )
             }
@@ -131,7 +135,8 @@ class CollectionRepository(private val context: Context) {
                             width = w,
                             height = h,
                             dateAddedSec = cursor.getLong(dateCol),
-                            isStaged = false
+                            isStaged = false,
+                            isEdited = true
                         )
                     )
                 }
@@ -164,6 +169,7 @@ class CollectionRepository(private val context: Context) {
                 height = bitmap.height,
                 dateAddedSec = file.lastModified() / 1000L,
                 isStaged = true,
+                isEdited = false,
                 stagedFilePath = file.absolutePath
             )
         } catch (_: Exception) {

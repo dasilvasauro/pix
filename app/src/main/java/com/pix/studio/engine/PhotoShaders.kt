@@ -252,12 +252,17 @@ object PhotoShaders {
         uniform float uFilterTint;
         uniform float uFilterContrast;
         uniform float uFilterBlacks;
+        uniform float uFilterShadows;
         uniform float uFilterHighlights;
+        uniform float uFilterWhites;
         uniform float uFilterClarity;
         uniform float uFilterSharpness;
         uniform float uFilterSaturation;
         uniform float uFilterFade;
         uniform float uFilterGrain;
+        uniform float uFilterVignette;
+        uniform float uFilterChromatic;
+        uniform float uFilterHalation;
         uniform vec3 uFilterShadowTint;
         uniform vec3 uFilterHighlightTint;
         uniform vec3 uFilterHsl[8];
@@ -436,9 +441,10 @@ object PhotoShaders {
             vec2 texel = 1.0 / max(uOutSize, vec2(1.0));
             vec3 col = texture(uTex, vUv).rgb;
 
-            // 1) Optional subtle radial chromatic aberration
-            if (uChromatic > 0.005) {
-                vec2 dir = (vUv - 0.5) * uChromatic * 0.0085;
+            // 1) Optical radial chromatic aberration (user + camera filter optics)
+            float totalChromatic = clamp(uChromatic + uFilterChromatic * uFilterStrength, 0.0, 1.4);
+            if (totalChromatic > 0.005) {
+                vec2 dir = (vUv - 0.5) * totalChromatic * 0.0095;
                 col.r = texture(uTex, clamp(vUv + dir, vec2(0.0), vec2(1.0))).r;
                 col.b = texture(uTex, clamp(vUv - dir, vec2(0.0), vec2(1.0))).b;
             }
@@ -502,8 +508,17 @@ object PhotoShaders {
                     fCol = applyHslBands(fCol, uFilterHsl, 0.0);
                 }
 
-                // Filter tone shaping
-                fCol = applyToneControls(fCol, 0.0, uFilterContrast, uFilterHighlights, 0.0, 0.0, uFilterBlacks, uFilterFade);
+                // Filter tone shaping (includes per-camera shadows & whites latitude)
+                fCol = applyToneControls(
+                    fCol,
+                    0.0,
+                    uFilterContrast,
+                    uFilterHighlights,
+                    uFilterShadows,
+                    uFilterWhites,
+                    uFilterBlacks,
+                    uFilterFade
+                );
 
                 // Filter split toning
                 float fl = luma(fCol);
@@ -557,26 +572,45 @@ object PhotoShaders {
                 col = clamp(mix(col, hCol * (ul * 0.85 + 0.2), hMask), vec3(0.0), vec3(1.0));
             }
 
-            // 8) Organic midtone-weighted 35mm film grain
+            // 7b) Analog film halation glow (red-orange emulsion scatter around bright highlights, e.g. CineStill 800T)
+            float totalHalation = clamp(uFilterHalation * uFilterStrength, 0.0, 1.0);
+            if (totalHalation > 0.01) {
+                vec2 hRad = texel * 7.5;
+                float brightAccum = 0.0;
+                for (int i = 0; i < 8; i++) {
+                    float ang = float(i) * 0.78539816;
+                    vec2 ho = vec2(cos(ang), sin(ang)) * hRad;
+                    vec3 hs = texture(uTex, clamp(vUv + ho, vec2(0.0), vec2(1.0))).rgb;
+                    float hl = luma(hs);
+                    brightAccum += smoothstep(0.68, 0.98, hl);
+                }
+                brightAccum /= 8.0;
+                vec3 halationCol = vec3(1.0, 0.24, 0.06);
+                col = clamp(col + halationCol * (brightAccum * totalHalation * 0.42), vec3(0.0), vec3(1.0));
+            }
+
+            // 8) Organic shadow-weighted 35mm film grain (clumps heavier in shadows like silver halide)
             float totalGrain = clamp(uGrain + uFilterGrain * uFilterStrength, 0.0, 1.2);
             if (totalGrain > 0.005) {
                 vec2 grainUv = floor(vUv * uOutSize * 0.72);
                 float n = (hash21(grainUv) - 0.5) * 2.0;
                 float n2 = (hash21(grainUv * 0.5 + 17.3) - 0.5) * 2.0;
                 float filmNoise = mix(n, n2, 0.45);
-                float midWeight = 0.28 + 0.72 * (4.0 * ul * (1.0 - ul));
+                float shadowClump = mix(1.32, 0.68, ul);
+                float midWeight = (0.28 + 0.72 * (4.0 * ul * (1.0 - ul))) * shadowClump;
                 col = clamp(col + vec3(filmNoise * totalGrain * 0.095 * midWeight), vec3(0.0), vec3(1.0));
             }
 
-            // 9) Smooth Elliptical Vignette
-            if (abs(uVignette) > 0.005) {
+            // 9) Smooth Elliptical Vignette (user + lens/camera optical vignette)
+            float totalVignette = clamp(uVignette + uFilterVignette * uFilterStrength, -1.2, 1.0);
+            if (abs(totalVignette) > 0.005) {
                 vec2 vp = (vUv - 0.5) * vec2(1.0, 1.0);
                 float dist = length(vp) * 1.4142135;
                 float vMask = smoothstep(0.45, 1.32, dist);
-                if (uVignette < 0.0) {
-                    col *= (1.0 - vMask * abs(uVignette) * 0.78);
+                if (totalVignette < 0.0) {
+                    col *= (1.0 - vMask * abs(totalVignette) * 0.78);
                 } else {
-                    col = mix(col, vec3(1.0), vMask * uVignette * 0.58);
+                    col = mix(col, vec3(1.0), vMask * totalVignette * 0.58);
                 }
             }
 

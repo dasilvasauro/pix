@@ -3,6 +3,7 @@ package com.pix.studio.ui.screens
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -45,7 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.feedback.AsmrFeedbackEngine
@@ -54,14 +57,15 @@ import com.pix.studio.model.Recipe
 import com.pix.studio.ui.theme.LocalPixAccent
 import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Pure VSCO AMOLED Black scrollable Home screen:
- *  - Launch flash animation: PIX wordmark begins dark, illuminates with a camera flash pulse
- *  - Smooth vertical scrolling across every screen height
- *  - Live GPU-rendered Recipe previews using the current photo or bundled cafe reference
+ *  - Slow darkroom intro: "PIX" (Michroma) brightens slowly -> camera flash pulse
+ *  - Menu buttons & Quick Recipes ONLY appear after the flash animation completes
+ *  - Roboto Condensed typography across all UI controls
  */
 @Composable
 fun StudioHomeScreen(
@@ -84,27 +88,36 @@ fun StudioHomeScreen(
     val accent = LocalPixAccent.current
     val scrollState = rememberScrollState()
 
-    val logoAlpha = remember { Animatable(if (hasPlayedLaunchFlash) 1f else 0.14f) }
+    val logoAlpha = remember { Animatable(if (hasPlayedLaunchFlash) 1f else 0.08f) }
     val flashAlpha = remember { Animatable(0f) }
+    val menuAlpha = remember { Animatable(if (hasPlayedLaunchFlash) 1f else 0f) }
 
     LaunchedEffect(hasPlayedLaunchFlash) {
         if (!hasPlayedLaunchFlash) {
-            delay(180)
+            // Stage 1: PIX wordmark slowly brightens in the darkroom
+            logoAlpha.animateTo(0.82f, tween(1300, easing = LinearOutSlowInEasing))
+            delay(120)
+            // Stage 2: Crisp camera flash pulse
             feedback.playShutter()
             launch {
-                flashAlpha.animateTo(0.88f, tween(55, easing = FastOutSlowInEasing))
+                flashAlpha.animateTo(0.90f, tween(55, easing = FastOutSlowInEasing))
                 flashAlpha.animateTo(0f, tween(460, easing = FastOutSlowInEasing))
             }
             launch {
-                logoAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+                logoAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
             }
-            delay(540)
+            delay(520)
+            // Stage 3: Only NOW reveal menu buttons and quick recipes
+            menuAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
             onLaunchFlashFinished()
         } else {
             logoAlpha.snapTo(1f)
             flashAlpha.snapTo(0f)
+            menuAlpha.snapTo(1f)
         }
     }
+
+    val controlsInteractive = hasPlayedLaunchFlash || menuAlpha.value > 0.65f
 
     Box(
         modifier = Modifier
@@ -119,10 +132,11 @@ fun StudioHomeScreen(
                 .navigationBarsPadding()
                 .padding(bottom = 28.dp)
         ) {
-            // Minimalist top bar — Settings only on right
+            // Minimalist top bar — Settings only on right (reveals after flash)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = menuAlpha.value }
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
@@ -132,7 +146,7 @@ fun StudioHomeScreen(
                         .size(38.dp)
                         .background(PixColors.Void, RectangleShape)
                         .border(0.75.dp, PixColors.Hairline, RectangleShape)
-                        .clickable { onOpenSettings() },
+                        .clickable(enabled = controlsInteractive) { onOpenSettings() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -146,7 +160,7 @@ fun StudioHomeScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Stark AMOLED Hero with straight viewfinder corner brackets & flash illumination
+            // Stark AMOLED Hero with straight viewfinder corner brackets & Michroma brand mark
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -156,7 +170,7 @@ fun StudioHomeScreen(
                 Canvas(modifier = Modifier.size(196.dp)) {
                     val len = 18.dp.toPx()
                     val stroke = 1.dp.toPx()
-                    val c = PixColors.Hairline.copy(alpha = 0.4f + 0.6f * logoAlpha.value)
+                    val c = PixColors.Hairline.copy(alpha = 0.25f + 0.75f * logoAlpha.value)
                     drawLine(c, Offset(0f, 0f), Offset(len, 0f), stroke)
                     drawLine(c, Offset(0f, 0f), Offset(0f, len), stroke)
                     drawLine(c, Offset(size.width, 0f), Offset(size.width - len, 0f), stroke)
@@ -167,6 +181,7 @@ fun StudioHomeScreen(
                     drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - len), stroke)
                 }
 
+                // Brand name stays in Michroma!
                 Text(
                     text = "PIX",
                     color = PixColors.TextPrimary.copy(alpha = logoAlpha.value),
@@ -178,10 +193,11 @@ fun StudioHomeScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Straight-line lower action architecture
+            // Straight-line lower action architecture — fades in strictly after launch flash
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = menuAlpha.value }
                     .padding(horizontal = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -190,7 +206,7 @@ fun StudioHomeScreen(
                         .fillMaxWidth()
                         .background(PixColors.Void, RectangleShape)
                         .border(1.dp, accent.foreground, RectangleShape)
-                        .clickable { onPickPhoto() }
+                        .clickable(enabled = controlsInteractive) { onPickPhoto() }
                         .padding(horizontal = 20.dp, vertical = 20.dp)
                 ) {
                     Row(
@@ -202,16 +218,18 @@ fun StudioHomeScreen(
                             Text(
                                 text = "EDITAR FOTO",
                                 color = PixColors.TextPrimary,
-                                fontFamily = MichromaFont,
-                                fontSize = 14.sp,
+                                fontFamily = PixUiFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
                                 letterSpacing = 1.6.sp
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(5.dp))
                             Text(
-                                text = "Câmeras · Sépia · HSL · Fisheye",
+                                text = "174 filtros · HSL · Data analógica · Fisheye",
                                 color = PixColors.TextSecondary,
-                                fontFamily = MichromaFont,
-                                fontSize = 8.sp
+                                fontFamily = PixUiFont,
+                                fontSize = 12.sp,
+                                maxLines = 1
                             )
                         }
                         Box(
@@ -238,14 +256,16 @@ fun StudioHomeScreen(
                         icon = Icons.Rounded.Collections,
                         title = "COLEÇÃO",
                         subtitle = if (collectionCount > 0) "$collectionCount fotos" else "Álbum e lote",
+                        enabled = controlsInteractive,
                         modifier = Modifier.weight(1f),
                         onClick = onOpenCollection
                     )
 
                     HomeActionTile(
                         icon = Icons.Rounded.GridView,
-                        title = "POLAROIDS",
-                        subtitle = if (hasCollageItems) "Continuar" else "Colagem",
+                        title = "COLAGENS",
+                        subtitle = if (hasCollageItems) "Continuar" else "Polaroids e molduras",
+                        enabled = controlsInteractive,
                         modifier = Modifier.weight(1f),
                         onClick = { if (hasCollageItems) onResumeCollage() else onPickCollagePhotos() }
                     )
@@ -257,7 +277,7 @@ fun StudioHomeScreen(
                             .fillMaxWidth()
                             .background(PixColors.Void, RectangleShape)
                             .border(0.75.dp, PixColors.Hairline, RectangleShape)
-                            .clickable { onResumeEditor() }
+                            .clickable(enabled = controlsInteractive) { onResumeEditor() }
                             .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Row(
@@ -278,16 +298,18 @@ fun StudioHomeScreen(
                                 Text(
                                     text = "CONTINUAR EDIÇÃO",
                                     color = PixColors.TextPrimary,
-                                    fontFamily = MichromaFont,
-                                    fontSize = 10.sp,
+                                    fontFamily = PixUiFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
                                     letterSpacing = 1.sp
                                 )
                             }
                             Text(
                                 text = "ATIVA",
                                 color = accent.foreground,
-                                fontFamily = MichromaFont,
-                                fontSize = 7.sp
+                                fontFamily = PixUiFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
                             )
                         }
                     }
@@ -308,15 +330,16 @@ fun StudioHomeScreen(
                         Text(
                             text = "RECEITAS RÁPIDAS",
                             color = PixColors.TextSecondary,
-                            fontFamily = MichromaFont,
-                            fontSize = 9.sp,
+                            fontFamily = PixUiFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
                             letterSpacing = 1.4.sp
                         )
                         Text(
                             text = "${recipes.size}",
                             color = PixColors.TextTertiary,
-                            fontFamily = MichromaFont,
-                            fontSize = 9.sp
+                            fontFamily = PixUiFont,
+                            fontSize = 11.sp
                         )
                     }
 
@@ -329,10 +352,10 @@ fun StudioHomeScreen(
                             val thumb = recipeThumbnails[recipe.id]
                             Column(
                                 modifier = Modifier
-                                    .width(116.dp)
+                                    .width(120.dp)
                                     .background(PixColors.Void, RectangleShape)
                                     .border(0.75.dp, PixColors.HairlineSubtle, RectangleShape)
-                                    .clickable { onRecipeClick(recipe) }
+                                    .clickable(enabled = controlsInteractive) { onRecipeClick(recipe) }
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -351,14 +374,15 @@ fun StudioHomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
-                                            .background(PixColors.Void.copy(alpha = 0.78f), RectangleShape)
+                                            .background(PixColors.Void.copy(alpha = 0.80f), RectangleShape)
                                             .padding(horizontal = 5.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = recipe.folder.uppercase(),
                                             color = accent.foreground,
-                                            fontFamily = MichromaFont,
-                                            fontSize = 6.sp,
+                                            fontFamily = PixUiFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
                                             letterSpacing = 0.6.sp,
                                             maxLines = 1
                                         )
@@ -368,16 +392,17 @@ fun StudioHomeScreen(
                                     Text(
                                         text = recipe.name,
                                         color = PixColors.TextPrimary,
-                                        fontFamily = MichromaFont,
-                                        fontSize = 8.sp,
+                                        fontFamily = PixUiFont,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 12.sp,
                                         maxLines = 1
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = filterName,
                                         color = PixColors.TextTertiary,
-                                        fontFamily = MichromaFont,
-                                        fontSize = 7.sp,
+                                        fontFamily = PixUiFont,
+                                        fontSize = 10.sp,
                                         maxLines = 1
                                     )
                                 }
@@ -404,6 +429,7 @@ private fun HomeActionTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
+    enabled: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -411,7 +437,7 @@ private fun HomeActionTile(
         modifier = modifier
             .background(PixColors.Void, RectangleShape)
             .border(0.75.dp, PixColors.Hairline, RectangleShape)
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(16.dp)
     ) {
         Column {
@@ -421,21 +447,22 @@ private fun HomeActionTile(
                 tint = PixColors.TextPrimary,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = title,
                 color = PixColors.TextPrimary,
-                fontFamily = MichromaFont,
-                fontSize = 10.sp,
+                fontFamily = PixUiFont,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
                 letterSpacing = 0.8.sp,
                 maxLines = 1
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = subtitle,
                 color = PixColors.TextSecondary,
-                fontFamily = MichromaFont,
-                fontSize = 8.sp,
+                fontFamily = PixUiFont,
+                fontSize = 11.sp,
                 maxLines = 1
             )
         }

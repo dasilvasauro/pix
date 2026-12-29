@@ -10,10 +10,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.pix.studio.collage.CollageRenderer
 import com.pix.studio.collage.ColorPaletteExtractor
 import com.pix.studio.engine.AutoEnhanceAnalyzer
+import com.pix.studio.engine.DateStampRenderer
 import com.pix.studio.model.CaptionFontStyle
 import com.pix.studio.model.CollageAspect
 import com.pix.studio.model.CollageItem
 import com.pix.studio.model.CollageState
+import com.pix.studio.model.DateStampConfig
+import com.pix.studio.model.DateStampFont
+import com.pix.studio.model.DateStampFormat
+import com.pix.studio.model.DateStampPosition
 import com.pix.studio.model.EditState
 import com.pix.studio.model.FrameCategory
 import com.pix.studio.model.FrameStyle
@@ -182,6 +187,41 @@ class CollageAndPersistenceInstrumentedTest {
         val palette = ColorPaletteExtractor.extractHarmoniousPalette(listOf(cafe), maxColors = 6)
         assertTrue("Expected at least 3 harmonious colors (got ${palette.size})", palette.size >= 3)
         cafe.recycle()
+    }
+
+    @Test
+    fun dateStampRendererDrawsBrazilianQuartzDateStamp() {
+        val base = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(24, 24, 28))
+        }
+        val ts = DateStampRenderer.parseBrDate("28/12/2026")
+        assertNotNull("Brazilian date dd/MM/yyyy should parse", ts)
+
+        val cfg = DateStampConfig(
+            enabled = true,
+            dateMillis = ts!!,
+            isExifDate = true,
+            format = DateStampFormat.BR_SLASH,
+            font = DateStampFont.QUARTZ_LED,
+            colorArgb = Color.rgb(255, 107, 26),
+            position = DateStampPosition.BOTTOM_RIGHT,
+            showGlow = true
+        )
+        assertEquals("28/12/26", DateStampRenderer.formatDate(cfg))
+
+        val stamped = DateStampRenderer.applyDateStamp(context, base, cfg)
+        var orangeHits = 0
+        for (y in (stamped.height * 0.80).toInt() until stamped.height) {
+            for (x in (stamped.width * 0.45).toInt() until stamped.width) {
+                val p = stamped.getPixel(x, y)
+                if (Color.red(p) > 170 && Color.green(p) > 65 && Color.blue(p) < 110) {
+                    orangeHits++
+                }
+            }
+        }
+        assertTrue("Expected visible warm amber quartz date stamp pixels in bottom-right (found $orangeHits)", orangeHits > 80)
+        stamped.recycle()
+        base.recycle()
     }
 
     @Test

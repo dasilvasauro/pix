@@ -36,8 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pix.studio.feedback.AsmrFeedbackEngine
 import com.pix.studio.ui.theme.LocalPixAccent
-import com.pix.studio.ui.theme.MichromaFont
 import com.pix.studio.ui.theme.PixColors
+import com.pix.studio.ui.theme.PixUiFont
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sqrt
@@ -264,7 +264,7 @@ fun FisheyeTrackball3D(
             Text(
                 text = "CENTRO DO FISHEYE",
                 color = PixColors.TextPrimary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 8.sp,
                 letterSpacing = 0.9.sp
             )
@@ -272,7 +272,7 @@ fun FisheyeTrackball3D(
             Text(
                 text = "Arraste a esfera 3D ou toque na foto para mover o ponto focal.",
                 color = PixColors.TextSecondary,
-                fontFamily = MichromaFont,
+                fontFamily = PixUiFont,
                 fontSize = 7.sp,
                 lineHeight = 11.sp
             )
@@ -284,14 +284,14 @@ fun FisheyeTrackball3D(
                 Text(
                     text = "X ${if (relX >= 0) "+" else ""}$relX",
                     color = accent.foreground,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 8.sp
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = "Y ${if (relY >= 0) "+" else ""}$relY",
                     color = accent.foreground,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 8.sp
                 )
             }
@@ -316,7 +316,7 @@ fun FisheyeTrackball3D(
                 Text(
                     text = "CENTRALIZAR",
                     color = if (isCentered) PixColors.TextSecondary else accent.onFill,
-                    fontFamily = MichromaFont,
+                    fontFamily = PixUiFont,
                     fontSize = 7.sp,
                     letterSpacing = 0.9.sp
                 )

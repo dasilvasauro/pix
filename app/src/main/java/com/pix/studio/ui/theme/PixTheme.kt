@@ -23,8 +23,20 @@ import com.pix.studio.model.AccentOption
 import com.pix.studio.model.PixAccentPalette
 import com.pix.studio.model.resolvePixAccent
 
+/**
+ * Brand wordmark typeface — reserved exclusively for the "PIX" logo.
+ */
 val MichromaFont = FontFamily(
     Font(R.font.michroma_regular, FontWeight.Normal)
+)
+
+/**
+ * Clean condensed UI typeface used across all menus, labels, controls, and dialogs.
+ */
+val PixUiFont = FontFamily(
+    Font(R.font.roboto_condensed_regular, FontWeight.Normal),
+    Font(R.font.roboto_condensed_medium, FontWeight.Medium),
+    Font(R.font.roboto_condensed_bold, FontWeight.Bold)
 )
 
 val LocalPixAccent = staticCompositionLocalOf<PixAccentPalette> {
@@ -33,7 +45,8 @@ val LocalPixAccent = staticCompositionLocalOf<PixAccentPalette> {
 
 /**
  * Pure VSCO AMOLED Black design system with straight architectural lines,
- * dynamic/configurable accent color (strong Navy fallback), and Michroma typography.
+ * dynamic/configurable accent color (strong Navy fallback), Roboto Condensed UI typography,
+ * and Michroma reserved for the PIX brand mark.
  */
 object PixColors {
     val Void = Color(0xFF000000)
@@ -47,8 +60,8 @@ object PixColors {
     val HairlineSubtle = Color(0xFF1A1A1E)
 
     val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFF8A8A92)
-    val TextTertiary = Color(0xFF4A4A52)
+    val TextSecondary = Color(0xFF9A9AA4)
+    val TextTertiary = Color(0xFF56565F)
 
     val Petrol = Color(0xFF0F4C5C)
     val PetrolAccent = Color(0xFF2A8A9E)
@@ -81,56 +94,56 @@ private val PixTypography = Typography(
         color = PixColors.TextPrimary
     ),
     titleLarge = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        letterSpacing = 1.sp,
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        letterSpacing = 1.2.sp,
         color = PixColors.TextPrimary
     ),
     titleMedium = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        letterSpacing = 0.5.sp,
-        color = PixColors.TextPrimary
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        color = PixColors.TextPrimary
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        color = PixColors.TextPrimary
-    ),
-    bodySmall = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
-        color = PixColors.TextSecondary
-    ),
-    labelLarge = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
         letterSpacing = 0.6.sp,
         color = PixColors.TextPrimary
     ),
-    labelMedium = TextStyle(
-        fontFamily = MichromaFont,
+    bodyLarge = TextStyle(
+        fontFamily = PixUiFont,
         fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
-        letterSpacing = 0.4.sp,
+        fontSize = 14.sp,
+        color = PixColors.TextPrimary
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        color = PixColors.TextPrimary
+    ),
+    bodySmall = TextStyle(
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        color = PixColors.TextSecondary
+    ),
+    labelLarge = TextStyle(
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        letterSpacing = 0.8.sp,
+        color = PixColors.TextPrimary
+    ),
+    labelMedium = TextStyle(
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        letterSpacing = 0.6.sp,
         color = PixColors.TextSecondary
     ),
     labelSmall = TextStyle(
-        fontFamily = MichromaFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 8.sp,
-        letterSpacing = 0.5.sp,
+        fontFamily = PixUiFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.sp,
+        letterSpacing = 0.6.sp,
         color = PixColors.TextSecondary
     )
 )
