@@ -15,8 +15,8 @@ android {
         applicationId = "com.pix.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.5.0"
+        versionCode = 9
+        versionName = "1.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
@@ -24,31 +24,36 @@ android {
         }
     }
 
-    val keystorePath = System.getenv("KEYSTORE_PATH")
-    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
-    val envKeyAlias = System.getenv("KEY_ALIAS")
-    val envKeyPassword = System.getenv("KEY_PASSWORD")
-    val hasReleaseKeystore = !keystorePath.isNullOrBlank() &&
-        !keystorePassword.isNullOrBlank() &&
-        !envKeyAlias.isNullOrBlank() &&
-        !envKeyPassword.isNullOrBlank() &&
-        File(keystorePath).exists()
+    val envKeystorePath = System.getenv("KEYSTORE_PATH")
+    val defaultKeystoreFile = file("pix-release.p12")
+    val releaseKeystoreFile = if (!envKeystorePath.isNullOrBlank()) {
+        File(envKeystorePath)
+    } else {
+        defaultKeystoreFile
+    }
+    val keystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "PixStudio2026!"
+    val envKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "pixstudio"
+    val envKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "PixStudio2026!"
+    val hasReleaseKeystore = releaseKeystoreFile.exists()
 
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
-                storeFile = File(keystorePath!!)
+                storeFile = releaseKeystoreFile
                 storePassword = keystorePassword
                 keyAlias = envKeyAlias
                 keyPassword = envKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

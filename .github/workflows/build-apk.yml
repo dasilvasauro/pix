@@ -3,6 +3,7 @@ name: Test & Build PIX APK
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -144,6 +145,8 @@ jobs:
     needs: [unit-tests, instrumented-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -182,35 +185,67 @@ jobs:
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Using signing keystore from GitHub Secrets."
           else
-            keytool -genkeypair -v \
-              -keystore "${{ runner.temp }}/pix-release.jks" \
-              -alias "pixstudio" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "PixStudio2026!" \
-              -keypass "PixStudio2026!" \
-              -dname "CN=PIX Studio, OU=Mobile, O=PIX, L=Sao Paulo, S=SP, C=BR"
-            echo "KEYSTORE_PATH=${{ runner.temp }}/pix-release.jks" >> "$GITHUB_ENV"
+            if [ ! -f "app/pix-release.p12" ]; then
+              echo "::error::Persistent keystore app/pix-release.p12 is missing!"
+              exit 1
+            fi
+            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/app/pix-release.p12" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=PixStudio2026!" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=pixstudio" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=PixStudio2026!" >> "$GITHUB_ENV"
+            echo "Using persistent repository signing keystore app/pix-release.p12."
           fi
 
       - name: Build Release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Package APK Artifact
+      - name: Package & Verify Release APK
         run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::Could not determine versionName from app/build.gradle.kts"
+            exit 1
+          fi
+          APK_NAME="PIX-v${VERSION_NAME}.apk"
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/PIX-v1.5.0.apk
-          ls -lh dist/PIX-v1.5.0.apk
+          cp app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
+          ls -lh "dist/${APK_NAME}"
+
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BT"
+
+          echo "=== zipalign check ==="
+          "$BT/zipalign" -c -v 4 "dist/${APK_NAME}" | tail -n 5
+
+          echo "=== apksigner verify ==="
+          "$BT/apksigner" verify --verbose --print-certs "dist/${APK_NAME}"
+
+          echo "=== aapt2 badging ==="
+          "$BT/aapt2" dump badging "dist/${APK_NAME}" | head -n 25
 
       - name: Upload PIX APK
         uses: actions/upload-artifact@v4
         with:
           name: PIX-APK
-          path: dist/PIX-v1.5.0.apk
+          path: dist/PIX-*.apk
           retention-days: 90
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK_FILE=$(ls dist/PIX-*.apk | head -n 1)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" --title "PIX $TAG" --notes-file .github/RELEASE_NOTES.md --latest
+          else
+            gh release create "$TAG" "$APK_FILE" \
+              --title "PIX $TAG" \
+              --notes-file .github/RELEASE_NOTES.md \
+              --latest
+          fi
